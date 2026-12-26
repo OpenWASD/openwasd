@@ -1,0 +1,16 @@
+# Rust build outputs
+/engine/target/
+
+# Flutter / Dart build outputs
+/app/build/
+/app/.dart_tool/
+/app/.flutter-plugins-dependencies
+/app/.packages
+/app/pubspec.lock
+
+# OS / IDE files
+.DS_Store
+Thumbs.db
+*.iml
+.idea/
+.vscode/
