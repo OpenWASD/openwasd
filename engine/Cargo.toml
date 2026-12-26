@@ -43,5 +43,4 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.24"
-gilrs = "0.11"
 hidapi = { version = "2.6", default-features = false }

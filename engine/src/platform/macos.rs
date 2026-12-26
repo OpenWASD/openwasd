@@ -9,7 +9,7 @@ use crate::model::{
 use crate::platform::PlatformBackend;
 use anyhow::Result;
 use core_graphics::event::{
-    CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit,
+    CGEvent, CGEventTapLocation, CGEventType, CGMouseButton, EventField,
 };
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 use core_graphics::geometry::CGPoint;
@@ -232,14 +232,12 @@ impl PlatformBackend for MacOsBackend {
         }
 
         if frame.mouse_scroll_y != 0 {
-            if let Ok(ev) = CGEvent::new_scroll_event(
-                src,
-                ScrollEventUnit::LINE,
-                1,
-                frame.mouse_scroll_y,
-                0,
-                0,
-            ) {
+            if let Ok(ev) = CGEvent::new(src) {
+                ev.set_type(CGEventType::ScrollWheel);
+                ev.set_integer_value_field(
+                    EventField::SCROLL_WHEEL_EVENT_DELTA_AXIS_1,
+                    frame.mouse_scroll_y as i64,
+                );
                 ev.post(CGEventTapLocation::HID);
             }
         }

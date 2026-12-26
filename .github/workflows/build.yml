@@ -11,6 +11,7 @@ jobs:
     name: Rust Engine (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
@@ -28,17 +29,18 @@ jobs:
     needs: engine-test
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
             platform: windows
-            engine_bin: openwasd-engine.exe
+            artifact_path: app/build/windows/x64/runner/Release
           - os: ubuntu-latest
             platform: linux
-            engine_bin: openwasd-engine
+            artifact_path: app/build/linux/x64/release/bundle
           - os: macos-latest
             platform: macos
-            engine_bin: openwasd-engine
+            artifact_path: app/build/macos/Build/Products/Release/openwasd_app.app
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -76,7 +78,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openwasd-${{ matrix.platform }}
-          path: |
-            app/build/windows/x64/runner/Release
-            app/build/linux/x64/release/bundle
-            app/build/macos/Build/Products/Release/openwasd_app.app
+          path: ${{ matrix.artifact_path }}
