@@ -13,7 +13,7 @@ use hidapi::{HidApi, HidDevice};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use tracing::{info, warn};
-use vigem_client::{Client, DualShock4Wired, TargetId, XButtons, XGamepad, Xbox360Wired};
+use vigem_client::{Client, TargetId, XButtons, XGamepad, Xbox360Wired};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
@@ -27,7 +27,6 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 enum ActiveVirtualPad {
     Xbox360(Xbox360Wired<Client>),
-    DualShock4(DualShock4Wired<Client>),
     None,
 }
 
@@ -317,7 +316,12 @@ impl PlatformBackend for WindowsBackend {
         self.target_type = target;
 
         match target {
-            VirtualTargetType::Xbox360 | VirtualTargetType::HybridXboxKbMouse => {
+            VirtualTargetType::Xbox360
+            | VirtualTargetType::HybridXboxKbMouse
+            | VirtualTargetType::DualShock4 => {
+                if matches!(target, VirtualTargetType::DualShock4) {
+                    warn!("vigem-client 0.1.x DualShock4 output is experimental; emulating Virtual Xbox 360 via ViGEmBus.");
+                }
                 let client = Client::connect().map_err(|e| {
                     anyhow!(
                         "Could not connect to ViGEmBus driver ({e:?}). Install ViGEmBus from https://github.com/nefarius/ViGEmBus/releases"
@@ -328,18 +332,6 @@ impl PlatformBackend for WindowsBackend {
                 x360.wait_ready().map_err(|e| anyhow!("ViGEmBus wait_ready failed: {e:?}"))?;
                 info!("Plugged in Virtual Xbox 360 controller via ViGEmBus");
                 self.virtual_pad = ActiveVirtualPad::Xbox360(x360);
-            }
-            VirtualTargetType::DualShock4 => {
-                let client = Client::connect().map_err(|e| {
-                    anyhow!(
-                        "Could not connect to ViGEmBus driver ({e:?}). Install ViGEmBus from https://github.com/nefarius/ViGEmBus/releases"
-                    )
-                })?;
-                let mut ds4 = DualShock4Wired::new(client, TargetId::DUALSHOCK4_WIRED);
-                ds4.plugin().map_err(|e| anyhow!("ViGEmBus DS4 plugin failed: {e:?}"))?;
-                ds4.wait_ready().map_err(|e| anyhow!("ViGEmBus DS4 wait_ready failed: {e:?}"))?;
-                info!("Plugged in Virtual DualShock 4 controller via ViGEmBus");
-                self.virtual_pad = ActiveVirtualPad::DualShock4(ds4);
             }
             VirtualTargetType::KeyboardMouse => {
                 self.virtual_pad = ActiveVirtualPad::None;
@@ -380,16 +372,6 @@ impl PlatformBackend for WindowsBackend {
                     thumb_ry: (frame.right_stick_y.clamp(-1.0, 1.0) * 32767.0) as i16,
                 };
                 x360.update(&gp).map_err(|e| anyhow!("ViGEm Xbox360 update error: {e:?}"))?;
-            }
-            ActiveVirtualPad::DualShock4(ds4) => {
-                let mut report = vigem_client::DS4Report::default();
-                report.thumb_lx = ((frame.left_stick_x.clamp(-1.0, 1.0) * 127.5) + 128.0) as u8;
-                report.thumb_ly = ((-frame.left_stick_y.clamp(-1.0, 1.0) * 127.5) + 128.0) as u8;
-                report.thumb_rx = ((frame.right_stick_x.clamp(-1.0, 1.0) * 127.5) + 128.0) as u8;
-                report.thumb_ry = ((-frame.right_stick_y.clamp(-1.0, 1.0) * 127.5) + 128.0) as u8;
-                report.trigger_l = (frame.left_trigger.clamp(0.0, 1.0) * 255.0) as u8;
-                report.trigger_r = (frame.right_trigger.clamp(0.0, 1.0) * 255.0) as u8;
-                ds4.update(&report).map_err(|e| anyhow!("ViGEm DS4 update error: {e:?}"))?;
             }
             ActiveVirtualPad::None => {}
         }
