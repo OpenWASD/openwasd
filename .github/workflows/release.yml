@@ -1,0 +1,144 @@
+name: Release OpenWASD (Windows, macOS, Linux)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-bundles:
+    name: Build Release (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+          - os: ubuntu-latest
+            platform: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install Linux GTK dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Build Rust Engine
+        working-directory: engine
+        run: cargo build --release
+
+      - name: Build Flutter Desktop App
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build ${{ matrix.platform }} --release
+
+      - name: Package Windows Installer & Portable ZIP
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ReleaseDir = "app\build\windows\x64\runner\Release"
+          Copy-Item -Force "engine\target\release\openwasd-engine.exe" "$ReleaseDir\openwasd-engine.exe"
+          Copy-Item -Force "README.md" "$ReleaseDir\README.md"
+          Copy-Item -Force "LICENSE" "$ReleaseDir\LICENSE"
+          Compress-Archive -Path "$ReleaseDir\*" -DestinationPath "OpenWASD-Windows-x64.zip" -Force
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "scripts\openwasd-installer.iss"
+          if (-not (Test-Path "OpenWASD-Setup-x64.exe")) {
+            throw "Failed to build OpenWASD-Setup-x64.exe"
+          }
+
+      - name: Package macOS ZIP
+        if: matrix.platform == 'macos'
+        run: |
+          APP_DIR="app/build/macos/Build/Products/Release/openwasd_app.app"
+          cp engine/target/release/openwasd-engine "$APP_DIR/Contents/MacOS/openwasd-engine"
+          chmod +x "$APP_DIR/Contents/MacOS/openwasd-engine"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" OpenWASD-macOS.zip
+
+      - name: Package Linux tar.gz
+        if: matrix.platform == 'linux'
+        run: |
+          BUNDLE="app/build/linux/x64/release/bundle"
+          cp engine/target/release/openwasd-engine "$BUNDLE/openwasd-engine"
+          chmod +x "$BUNDLE/openwasd-engine"
+          cp scripts/99-openwasd.rules "$BUNDLE/99-openwasd.rules"
+          cp README.md LICENSE "$BUNDLE/"
+          tar -czf OpenWASD-Linux-x64.tar.gz -C "$BUNDLE" .
+
+      - name: Upload Windows Release Assets
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            OpenWASD-Setup-x64.exe
+            OpenWASD-Windows-x64.zip
+
+      - name: Upload macOS Release Asset
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: OpenWASD-macOS.zip
+
+      - name: Upload Linux Release Asset
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: OpenWASD-Linux-x64.tar.gz
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-bundles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish Release via gh CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          ls -lh dist/
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --title "OpenWASD $TAG" \
+              --notes "Cross-platform universal controller remapper (Flutter UI + 125 Hz Rust engine) — no Rust or Flutter installation required.
+
+          ### Downloads
+          - **Windows Installer (Recommended)**: \`OpenWASD-Setup-x64.exe\` (includes Start Menu/Desktop shortcuts + automatic ViGEmBus driver setup)
+          - **Windows Portable**: \`OpenWASD-Windows-x64.zip\` (unzip & run \`openwasd_app.exe\`)
+          - **macOS**: \`OpenWASD-macOS.zip\`
+          - **Linux (x64)**: \`OpenWASD-Linux-x64.tar.gz\` (includes \`99-openwasd.rules\`)
+
+          Website & live browser Gamepad Tester: https://www.openwasd.com"
+          fi
