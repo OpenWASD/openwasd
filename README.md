@@ -2,7 +2,7 @@
 
 **Website & Live Gamepad Tester:** https://www.openwasd.com
 
-**Free, open-source, cross-platform universal controller remapper** (a reWASD alternative) built with **Flutter** (cross-platform desktop UI) and **Rust** (low-latency native input/virtual-controller engine).
+**Free, open-source, cross-platform universal controller remapper** built with **Flutter** (cross-platform desktop UI) and **Rust** (low-latency native input/virtual-controller engine).
 
 Use **any Bluetooth or wired controller** — including **Google Stadia Controller (USB & Bluetooth LE)**, Sony DualSense / DualShock 4, Nintendo Switch Pro / Joy-Con, Valve Steam Controller, Xbox, 8BitDo, and generic HID/DirectInput gamepads — in **any video game on Windows, Linux, or macOS** as a Virtual Xbox 360 controller, Virtual DualShock 4, or Keyboard & Mouse.
 
@@ -18,7 +18,7 @@ Use **any Bluetooth or wired controller** — including **Google Stadia Controll
   - **Virtual PlayStation DualShock 4** — for PlayStation button prompts and Remote Play.
   - **Keyboard & Mouse** — turn any controller into a Steam Controller-style WASD + Mouse aim setup.
   - **Hybrid Xbox 360 + KB/Mouse** — play natively as an Xbox 360 controller while mapping extra buttons (e.g., Stadia **Capture** → `F12` screenshot, Stadia **Assistant** → Hold for Desktop Mouse & Media controls!).
-- **reWASD-Style Power Features**:
+- **Advanced Remapping Capabilities**:
   - **4 Shift Layers** per profile (Hold or Toggle modifier to switch all buttons, sticks, and triggers on the fly).
   - **Analog Stick Curves & Deadzones**: Inner radial deadzone, outer saturation, 5 curve presets (`Linear`, `Smooth`, `Aggressive`, `Delayed`, `Precision`), sensitivity, axis inversion, and live deflection plotter.
   - **Hair-Triggers**: Instant digital snap or custom full-pull threshold for FPS games.
@@ -59,7 +59,7 @@ openwasd/
 ## Windows Quick Start (Primary Target — Google Stadia & Any Controller)
 
 ### 1. One-Time Free Virtual Driver Setup on Windows
-To let Windows games see a real Virtual Xbox 360 / DualShock 4 controller (just like reWASD does internally):
+To let Windows games see a real Virtual Xbox 360 / DualShock 4 controller:
 
 1. **Install ViGEmBus** (free, open-source signed virtual controller driver):
    - Download & run the latest installer from [nefarius/ViGEmBus Releases](https://github.com/nefarius/ViGEmBus/releases/latest).

@@ -2,7 +2,7 @@
 name = "openwasd-engine"
 version = "0.1.0"
 edition = "2021"
-description = "Cross-platform universal controller remapping engine (free & open-source reWASD alternative)"
+description = "Free, open-source, cross-platform universal controller remapping engine"
 license = "MIT"
 
 [lib]

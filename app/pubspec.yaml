@@ -1,5 +1,5 @@
 name: openwasd_app
-description: OpenWASD - Free, cross-platform universal controller remapper (reWASD alternative)
+description: OpenWASD - Free, open-source cross-platform universal controller remapper
 publish_to: 'none'
 version: 0.1.0+1
 

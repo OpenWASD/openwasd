@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/openwasd_models.dart';
 import '../theme/app_theme.dart';
 
-/// Right-hand reWASD-style binding inspector for configuring what a selected controller button emits:
+/// Right-hand binding inspector for configuring what a selected controller button emits:
 /// Virtual Gamepad button, Keyboard key, Mouse click, Shift Layer switch, Macro combo, plus Turbo/Toggle.
 class BindingInspector extends StatelessWidget {
   final String selectedButton;
