@@ -28,4 +28,4 @@ npm run preview
    - **Deploy command:** `npx wrangler deploy`
    - **Build watch paths → Include paths:** `website/**` *(leave Exclude paths empty)*
 
-`wrangler.jsonc` configures Cloudflare Workers Static Assets (`./dist` with SPA fallback), and `public/_headers` / `public/_redirects` are automatically copied into `dist/`.
+`wrangler.jsonc` configures Cloudflare Workers Static Assets (`./dist` with SPA fallback), and `public/_headers` is automatically copied into `dist/`.
