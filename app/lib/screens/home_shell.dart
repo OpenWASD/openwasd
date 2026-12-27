@@ -64,7 +64,8 @@ class _HomeShellState extends State<HomeShell> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1020),
+                      // Exact width of the square-box row (176 + 40 + 136*3 + 140 + 14*5 = 834)
+                      constraints: const BoxConstraints(maxWidth: 834),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
