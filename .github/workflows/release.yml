@@ -124,13 +124,14 @@ jobs:
       - name: Publish Release via gh CLI
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           ls -lh dist/
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* -R "$REPO" --clobber
           else
-            gh release create "$TAG" dist/* \
+            gh release create "$TAG" dist/* -R "$REPO" \
               --title "OpenWASD $TAG" \
               --notes "Cross-platform universal controller remapper (Flutter UI + 125 Hz Rust engine) — no Rust or Flutter installation required.
 
