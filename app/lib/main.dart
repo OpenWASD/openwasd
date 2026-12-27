@@ -11,8 +11,13 @@ void main() {
 
 class OpenWasdApp extends StatefulWidget {
   final EngineClient? client;
+  final ThemeMode initialThemeMode;
 
-  const OpenWasdApp({super.key, this.client});
+  const OpenWasdApp({
+    super.key,
+    this.client,
+    this.initialThemeMode = ThemeMode.dark,
+  });
 
   @override
   State<OpenWasdApp> createState() => _OpenWasdAppState();
@@ -21,10 +26,12 @@ class OpenWasdApp extends StatefulWidget {
 class _OpenWasdAppState extends State<OpenWasdApp> {
   late final EngineClient _client;
   late final bool _ownsClient;
+  late ThemeMode _themeMode;
 
   @override
   void initState() {
     super.initState();
+    _themeMode = widget.initialThemeMode;
     if (widget.client != null) {
       _client = widget.client!;
       _ownsClient = false;
@@ -47,8 +54,18 @@ class _OpenWasdAppState extends State<OpenWasdApp> {
     return MaterialApp(
       title: 'OpenWASD — Free Cross-Platform Controller Remapper',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.dark(),
-      home: HomeShell(client: _client),
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: _themeMode,
+      home: HomeShell(
+        client: _client,
+        isLightMode: _themeMode == ThemeMode.light,
+        onThemeChanged: (isLight) {
+          setState(() {
+            _themeMode = isLight ? ThemeMode.light : ThemeMode.dark;
+          });
+        },
+      ),
     );
   }
 }

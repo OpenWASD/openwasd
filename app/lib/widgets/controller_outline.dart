@@ -48,30 +48,35 @@ class ControllerOutlineView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     final dev = device;
     if (dev == null) {
       return Container(
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         decoration: BoxDecoration(
-          color: AppColors.surface.withValues(alpha: 0.45),
+          color: colors.outlineSurface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: colors.border),
         ),
-        child: const Column(
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.bluetooth_searching, size: 40, color: AppColors.textMuted),
-            SizedBox(height: 10),
+            Icon(Icons.bluetooth_searching, size: 40, color: colors.textMuted),
+            const SizedBox(height: 10),
             Text(
               'Waiting for a Controller',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: colors.textPrimary,
+              ),
             ),
-            SizedBox(height: 4),
+            const SizedBox(height: 4),
             Text(
               'Pair a Bluetooth controller (like Google Stadia) or plug in via USB cable.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+              style: TextStyle(color: colors.textMuted, fontSize: 12),
             ),
           ],
         ),
@@ -79,15 +84,15 @@ class ControllerOutlineView extends StatelessWidget {
     }
 
     final isStadia = dev.kind == 'google_stadia';
-    final highlightColor = isConverting ? AppColors.emerald : AppColors.cyan;
+    final highlightColor = isConverting ? colors.active : colors.accent;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: 0.5),
+        color: colors.outlineSurface,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isConverting ? AppColors.emerald.withValues(alpha: 0.35) : AppColors.border,
+          color: isConverting ? colors.active.withValues(alpha: 0.45) : colors.border,
         ),
       ),
       child: Column(
@@ -96,22 +101,26 @@ class ControllerOutlineView extends StatelessWidget {
             children: [
               Text(
                 dev.name,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                  color: colors.textPrimary,
+                ),
               ),
               const SizedBox(width: 8),
               Text(
                 dev.vidPidHex,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 11,
-                  color: AppColors.textMuted,
+                  color: colors.textMuted,
                 ),
               ),
               const Spacer(),
               if (interactiveTestMode)
-                const Text(
+                Text(
                   'Click buttons on outline to test',
-                  style: TextStyle(color: AppColors.amber, fontSize: 11),
+                  style: TextStyle(color: colors.amber, fontSize: 11),
                 ),
             ],
           ),
@@ -134,11 +143,11 @@ class ControllerOutlineView extends StatelessWidget {
                                 ? Image.asset(
                                     'assets/controllers/stadia_outline.png',
                                     fit: BoxFit.contain,
-                                    color: AppColors.textPrimary.withValues(alpha: 0.88),
+                                    color: colors.controllerStroke,
                                   )
                                 : CustomPaint(
                                     painter: _GenericOutlinePainter(
-                                      strokeColor: AppColors.textPrimary.withValues(alpha: 0.85),
+                                      strokeColor: colors.controllerStroke,
                                     ),
                                   ),
                           ),
@@ -147,6 +156,7 @@ class ControllerOutlineView extends StatelessWidget {
                               painter: _LiveHighlightPainter(
                                 input: input,
                                 accent: highlightColor,
+                                trackBg: colors.border,
                                 spots: _stadiaSpots,
                               ),
                             ),
@@ -186,11 +196,13 @@ class ControllerOutlineView extends StatelessWidget {
 class _LiveHighlightPainter extends CustomPainter {
   final ControllerInputState input;
   final Color accent;
+  final Color trackBg;
   final Map<String, ({double x, double y, double r, bool pill})> spots;
 
   _LiveHighlightPainter({
     required this.input,
     required this.accent,
+    required this.trackBg,
     required this.spots,
   });
 
@@ -260,7 +272,7 @@ class _LiveHighlightPainter extends CustomPainter {
     final bg = Rect.fromCenter(center: center, width: width, height: 6);
     canvas.drawRRect(
       RRect.fromRectAndRadius(bg, const Radius.circular(3)),
-      Paint()..color = AppColors.border,
+      Paint()..color = trackBg,
     );
     final fill = Rect.fromLTWH(bg.left, bg.top, bg.width * v, bg.height);
     canvas.drawRRect(
@@ -309,7 +321,7 @@ class _LiveHighlightPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _LiveHighlightPainter old) =>
-      old.input != input || old.accent != accent;
+      old.input != input || old.accent != accent || old.trackBg != trackBg;
 }
 
 /// Clean fallback controller vector outline for non-Stadia controllers (Xbox, PlayStation, Switch, Generic).

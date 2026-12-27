@@ -7,15 +7,22 @@ import '../theme/app_theme.dart';
 import '../widgets/controller_outline.dart';
 
 /// Seamless frameless controller converter layout (fits 884x780 with no scrollbar):
-/// - Seamless draggable header with app icon, status, Global Stop, Minimize & Close
+/// - Seamless draggable header with app icon, status, Global Stop, Dark/Light slider, Minimize & Close
 /// - Horizontal conversion row: [Detected Input Device (auto-dropdown on 2+)] -> [Xbox 360] [DualShock] [Switch] [More v]
 ///   (target boxes are greyed out & unclickable when no input device is connected)
 /// - Center connected controller outline with live button & stick highlights
 /// - Bottom Live Input & Output Monitor + compact driver status bar
 class HomeShell extends StatefulWidget {
   final EngineClient client;
+  final bool isLightMode;
+  final ValueChanged<bool> onThemeChanged;
 
-  const HomeShell({super.key, required this.client});
+  const HomeShell({
+    super.key,
+    required this.client,
+    required this.isLightMode,
+    required this.onThemeChanged,
+  });
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -32,6 +39,8 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
+
     return AnimatedBuilder(
       animation: widget.client,
       builder: (context, _) {
@@ -42,8 +51,8 @@ class _HomeShellState extends State<HomeShell> {
         return Scaffold(
           body: Container(
             decoration: BoxDecoration(
-              color: AppColors.bg,
-              border: Border.all(color: AppColors.border.withValues(alpha: 0.75)),
+              color: colors.bg,
+              border: Border.all(color: colors.border.withValues(alpha: 0.85)),
             ),
             child: Center(
               child: ConstrainedBox(
@@ -54,26 +63,26 @@ class _HomeShellState extends State<HomeShell> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _seamlessHeader(client),
+                      _seamlessHeader(client, colors),
                       if (client.lastError != null) ...[
                         const SizedBox(height: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.amber.withValues(alpha: 0.14),
+                            color: colors.amber.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.amber.withValues(alpha: 0.35)),
+                            border: Border.all(color: colors.amber.withValues(alpha: 0.35)),
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.info_outline, size: 14, color: AppColors.amber),
+                              Icon(Icons.info_outline, size: 14, color: colors.amber),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   client.lastError!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: AppColors.amber, fontSize: 11),
+                                  style: TextStyle(color: colors.amber, fontSize: 11),
                                 ),
                               ),
                             ],
@@ -81,7 +90,7 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      _conversionBoxRow(client, physical, activeDevice),
+                      _conversionBoxRow(client, physical, activeDevice, colors),
                       const SizedBox(height: 14),
                       Expanded(
                         child: ControllerOutlineView(
@@ -102,9 +111,9 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      _liveInputMonitorCard(client, activeDevice),
+                      _liveInputMonitorCard(client, activeDevice, colors),
                       const SizedBox(height: 10),
-                      _driverHealthBar(client.health),
+                      _driverHealthBar(client.health, colors),
                     ],
                   ),
                 ),
@@ -129,8 +138,8 @@ class _HomeShellState extends State<HomeShell> {
 
   /// Seamless top header integrated directly into the app canvas (no distinct OS toolbar).
   /// Dragging the title/empty area moves the frameless window; header buttons stay outside
-  /// the drag detector so clicks on Stop/Scan/Minimize/Close are never hijacked.
-  Widget _seamlessHeader(EngineClient client) {
+  /// the drag detector so clicks on Stop / Theme Slider / Minimize / Close are never hijacked.
+  Widget _seamlessHeader(EngineClient client, AppPalette colors) {
     return SizedBox(
       height: 44,
       child: Row(
@@ -151,7 +160,7 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -160,13 +169,18 @@ class _HomeShellState extends State<HomeShell> {
                           'OpenWASD',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, height: 1.1),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                            height: 1.1,
+                            color: colors.textPrimary,
+                          ),
                         ),
                         Text(
                           'Controller Converter',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+                          style: TextStyle(color: colors.textMuted, fontSize: 10.5),
                         ),
                       ],
                     ),
@@ -179,10 +193,12 @@ class _HomeShellState extends State<HomeShell> {
           // Global Stop button (always visible, highlighted when converting is active)
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surface,
-              foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
+              backgroundColor: client.remapEnabled ? colors.coral : colors.surface,
+              foregroundColor: client.remapEnabled ? Colors.white : colors.textMuted,
+              disabledBackgroundColor: colors.surface,
+              disabledForegroundColor: colors.textMuted,
               side: BorderSide(
-                color: client.remapEnabled ? AppColors.coral : AppColors.border,
+                color: client.remapEnabled ? colors.coral : colors.border,
               ),
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
               minimumSize: const Size(0, 32),
@@ -198,12 +214,10 @@ class _HomeShellState extends State<HomeShell> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             decoration: BoxDecoration(
-              color: (client.connected ? AppColors.emerald : AppColors.amber)
-                  .withValues(alpha: 0.14),
+              color: (client.connected ? colors.active : colors.amber).withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: (client.connected ? AppColors.emerald : AppColors.amber)
-                    .withValues(alpha: 0.45),
+                color: (client.connected ? colors.active : colors.amber).withValues(alpha: 0.45),
               ),
             ),
             child: Row(
@@ -213,7 +227,7 @@ class _HomeShellState extends State<HomeShell> {
                   width: 7,
                   height: 7,
                   decoration: BoxDecoration(
-                    color: client.connected ? AppColors.emerald : AppColors.amber,
+                    color: client.connected ? colors.active : colors.amber,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -223,30 +237,22 @@ class _HomeShellState extends State<HomeShell> {
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
-                    color: client.connected ? AppColors.emerald : AppColors.amber,
+                    color: client.connected ? colors.active : colors.amber,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 6),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              minimumSize: const Size(0, 32),
-              side: const BorderSide(color: AppColors.border),
-            ),
-            onPressed: client.scanDevices,
-            icon: const Icon(Icons.refresh, size: 14),
-            label: const Text('Scan', style: TextStyle(fontSize: 11)),
-          ),
           const SizedBox(width: 8),
-          Container(width: 1, height: 18, color: AppColors.border),
+          _themeToggleSlider(colors),
+          const SizedBox(width: 8),
+          Container(width: 1, height: 18, color: colors.border),
           const SizedBox(width: 4),
           _windowControlButton(
             key: const ValueKey('window_minimize_btn'),
             icon: Icons.remove_rounded,
             tooltip: 'Minimize',
+            colors: colors,
             onTap: WindowControls.minimize,
           ),
           const SizedBox(width: 2),
@@ -254,6 +260,7 @@ class _HomeShellState extends State<HomeShell> {
             key: const ValueKey('window_close_btn'),
             icon: Icons.close_rounded,
             tooltip: 'Close',
+            colors: colors,
             isClose: true,
             onTap: () {
               client.shutdownEngine();
@@ -265,10 +272,98 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// Compact Dark / Light mode pill slider (Dark on left, website-matched Light on right).
+  Widget _themeToggleSlider(AppPalette colors) {
+    final isLight = widget.isLightMode;
+
+    return Tooltip(
+      message: isLight ? 'Switch to Dark Mode' : 'Switch to Light Mode',
+      child: Semantics(
+        button: true,
+        toggled: isLight,
+        label: 'Toggle Dark and Light Mode',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const ValueKey('theme_mode_slider'),
+            onTap: () => widget.onThemeChanged(!isLight),
+            onHorizontalDragEnd: (details) {
+              final vx = details.primaryVelocity ?? 0;
+              if (vx > 40 && !isLight) {
+                widget.onThemeChanged(true);
+              } else if (vx < -40 && isLight) {
+                widget.onThemeChanged(false);
+              }
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              width: 56,
+              height: 28,
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: isLight ? colors.accent.withValues(alpha: 0.45) : colors.border,
+                ),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: Icon(
+                          Icons.dark_mode_rounded,
+                          size: 12,
+                          color: isLight ? colors.textMuted : Colors.transparent,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          Icons.light_mode_rounded,
+                          size: 12,
+                          color: isLight ? Colors.transparent : colors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  AnimatedAlign(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    alignment: isLight ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: colors.accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isLight ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                        size: 12,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _windowControlButton({
     required Key key,
     required IconData icon,
     required String tooltip,
+    required AppPalette colors,
     required VoidCallback onTap,
     bool isClose = false,
   }) {
@@ -282,15 +377,15 @@ class _HomeShellState extends State<HomeShell> {
           key: key,
           onTap: onTap,
           hoverColor: isClose
-              ? AppColors.coral.withValues(alpha: 0.85)
-              : AppColors.surfaceElevated,
+              ? colors.coral.withValues(alpha: 0.85)
+              : colors.surfaceElevated,
           child: SizedBox(
             width: 32,
             height: 30,
             child: Icon(
               icon,
               size: 16,
-              color: AppColors.textMuted,
+              color: colors.textMuted,
             ),
           ),
         ),
@@ -304,6 +399,7 @@ class _HomeShellState extends State<HomeShell> {
     EngineClient client,
     List<DeviceInfo> physical,
     DeviceInfo? activeDevice,
+    AppPalette colors,
   ) {
     final hasDevice = activeDevice != null;
     final extraProfiles =
@@ -317,15 +413,15 @@ class _HomeShellState extends State<HomeShell> {
       crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.center,
       children: [
-        _detectedInputSquare(client, physical, activeDevice),
+        _detectedInputSquare(client, physical, activeDevice, colors),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Icon(
             Icons.arrow_forward_rounded,
             size: 32,
             color: (hasDevice && client.remapEnabled)
-                ? AppColors.emerald
-                : AppColors.textMuted.withValues(alpha: hasDevice ? 1.0 : 0.4),
+                ? colors.active
+                : colors.textMuted.withValues(alpha: hasDevice ? 1.0 : 0.4),
           ),
         ),
         _targetProfileSquare(
@@ -334,6 +430,7 @@ class _HomeShellState extends State<HomeShell> {
           title: 'Xbox 360\nController',
           icon: Icons.sports_esports,
           enabled: hasDevice,
+          colors: colors,
         ),
         _targetProfileSquare(
           client: client,
@@ -341,6 +438,7 @@ class _HomeShellState extends State<HomeShell> {
           title: 'DualShock\nController',
           icon: Icons.gamepad_outlined,
           enabled: hasDevice,
+          colors: colors,
         ),
         _targetProfileSquare(
           client: client,
@@ -348,8 +446,9 @@ class _HomeShellState extends State<HomeShell> {
           title: 'Switch\nController',
           icon: Icons.videogame_asset_outlined,
           enabled: hasDevice,
+          colors: colors,
         ),
-        _moreControllersSquare(client, extraProfiles, isExtraActive, hasDevice),
+        _moreControllersSquare(client, extraProfiles, isExtraActive, hasDevice, colors),
       ],
     );
   }
@@ -358,28 +457,29 @@ class _HomeShellState extends State<HomeShell> {
     EngineClient client,
     List<DeviceInfo> physical,
     DeviceInfo? activeDevice,
+    AppPalette colors,
   ) {
     final multiPhysical = !_useVirtualTestPad && physical.length >= 2;
     final hasDevice = activeDevice != null;
     final isBt = activeDevice?.connection == 'bluetooth';
     final isSim = activeDevice?.isSimulated ?? false;
     final accent = !hasDevice
-        ? AppColors.textMuted
+        ? colors.textMuted
         : isSim
-            ? AppColors.amber
+            ? colors.amber
             : isBt
-                ? AppColors.cyan
-                : AppColors.emerald;
+                ? colors.accent
+                : colors.active;
 
     return Container(
       width: 176,
       height: 118,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: hasDevice ? accent.withValues(alpha: 0.7) : AppColors.border,
+          color: hasDevice ? accent.withValues(alpha: 0.7) : colors.border,
           width: hasDevice ? 1.6 : 1.2,
         ),
       ),
@@ -432,9 +532,9 @@ class _HomeShellState extends State<HomeShell> {
                 isExpanded: true,
                 isDense: true,
                 value: activeDevice!.id,
-                dropdownColor: AppColors.surfaceElevated,
-                style: const TextStyle(
-                  color: AppColors.textPrimary,
+                dropdownColor: colors.surface,
+                style: TextStyle(
+                  color: colors.textPrimary,
                   fontWeight: FontWeight.w700,
                   fontSize: 12,
                 ),
@@ -460,7 +560,7 @@ class _HomeShellState extends State<HomeShell> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: hasDevice ? AppColors.textPrimary : AppColors.textMuted,
+                color: hasDevice ? colors.textPrimary : colors.textMuted,
               ),
             ),
           if (hasDevice && !multiPhysical) ...[
@@ -469,10 +569,10 @@ class _HomeShellState extends State<HomeShell> {
               activeDevice.vidPidHex,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'monospace',
                 fontSize: 10,
-                color: AppColors.textMuted,
+                color: colors.textMuted,
               ),
             ),
           ],
@@ -487,6 +587,7 @@ class _HomeShellState extends State<HomeShell> {
     required String title,
     required IconData icon,
     required bool enabled,
+    required AppPalette colors,
   }) {
     final isActive = enabled && client.remapEnabled && client.activeProfile.id == profileId;
     final isSelected = enabled && client.activeProfile.id == profileId;
@@ -495,25 +596,25 @@ class _HomeShellState extends State<HomeShell> {
       width: 136,
       height: 118,
       child: Opacity(
-        opacity: enabled ? 1.0 : 0.42,
+        opacity: enabled ? 1.0 : 0.45,
         child: Material(
           color: !enabled
-              ? AppColors.surface.withValues(alpha: 0.65)
+              ? colors.surface.withValues(alpha: 0.72)
               : isActive
-                  ? AppColors.emerald.withValues(alpha: 0.16)
+                  ? colors.active.withValues(alpha: widget.isLightMode ? 0.12 : 0.16)
                   : isSelected
-                      ? AppColors.surfaceElevated
-                      : AppColors.surface,
+                      ? colors.surfaceElevated
+                      : colors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(
               color: !enabled
-                  ? AppColors.border.withValues(alpha: 0.7)
+                  ? colors.border.withValues(alpha: 0.75)
                   : isActive
-                      ? AppColors.emerald
+                      ? colors.active
                       : isSelected
-                          ? AppColors.cyan.withValues(alpha: 0.55)
-                          : AppColors.border,
+                          ? colors.accent.withValues(alpha: 0.65)
+                          : colors.border,
               width: isActive ? 2.0 : 1.2,
             ),
           ),
@@ -528,7 +629,7 @@ class _HomeShellState extends State<HomeShell> {
                   Icon(
                     icon,
                     size: 24,
-                    color: isActive ? AppColors.emerald : AppColors.textMuted,
+                    color: isActive ? colors.active : colors.textMuted,
                   ),
                   const SizedBox(height: 7),
                   Text(
@@ -540,7 +641,7 @@ class _HomeShellState extends State<HomeShell> {
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       height: 1.2,
-                      color: enabled ? AppColors.textPrimary : AppColors.textMuted,
+                      color: enabled ? colors.textPrimary : colors.textMuted,
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -555,7 +656,7 @@ class _HomeShellState extends State<HomeShell> {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
-                      color: isActive ? AppColors.emerald : AppColors.textMuted,
+                      color: isActive ? colors.active : colors.textMuted,
                     ),
                   ),
                 ],
@@ -572,25 +673,28 @@ class _HomeShellState extends State<HomeShell> {
     List<RemapProfileModel> extraProfiles,
     bool isExtraActive,
     bool hasDevice,
+    AppPalette colors,
   ) {
     return SizedBox(
       width: 140,
       height: 118,
       child: Opacity(
-        opacity: hasDevice ? 1.0 : 0.65,
+        opacity: hasDevice ? 1.0 : 0.68,
         child: Material(
-          color: isExtraActive ? AppColors.emerald.withValues(alpha: 0.16) : AppColors.surface,
+          color: isExtraActive
+              ? colors.active.withValues(alpha: widget.isLightMode ? 0.12 : 0.16)
+              : colors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(
-              color: isExtraActive ? AppColors.emerald : AppColors.border,
+              color: isExtraActive ? colors.active : colors.border,
               width: isExtraActive ? 2.0 : 1.2,
             ),
           ),
           clipBehavior: Clip.antiAlias,
           child: PopupMenuButton<String>(
             tooltip: 'More controller targets & test pad',
-            color: AppColors.surfaceElevated,
+            color: colors.surface,
             onSelected: (value) {
               if (value == '__toggle_test_pad__') {
                 setState(() => _useVirtualTestPad = !_useVirtualTestPad);
@@ -614,14 +718,14 @@ class _HomeShellState extends State<HomeShell> {
                       Icon(
                         p.target == 'keyboard_mouse' ? Icons.keyboard : Icons.gamepad,
                         size: 16,
-                        color: hasDevice ? AppColors.cyan : AppColors.textMuted,
+                        color: hasDevice ? colors.accent : colors.textMuted,
                       ),
                       const SizedBox(width: 8),
                       Text(
                         p.name,
                         style: TextStyle(
                           fontSize: 13,
-                          color: hasDevice ? AppColors.textPrimary : AppColors.textMuted,
+                          color: hasDevice ? colors.textPrimary : colors.textMuted,
                         ),
                       ),
                     ],
@@ -635,12 +739,12 @@ class _HomeShellState extends State<HomeShell> {
                     Icon(
                       _useVirtualTestPad ? Icons.visibility_off_outlined : Icons.science_outlined,
                       size: 16,
-                      color: AppColors.amber,
+                      color: colors.amber,
                     ),
                     const SizedBox(width: 8),
                     Text(
                       _useVirtualTestPad ? 'Disable Virtual Test Pad' : 'Use Virtual Test Pad',
-                      style: const TextStyle(fontSize: 13),
+                      style: TextStyle(fontSize: 13, color: colors.textPrimary),
                     ),
                   ],
                 ),
@@ -654,7 +758,7 @@ class _HomeShellState extends State<HomeShell> {
                   Icon(
                     Icons.tune_rounded,
                     size: 24,
-                    color: isExtraActive ? AppColors.emerald : AppColors.textMuted,
+                    color: isExtraActive ? colors.active : colors.textMuted,
                   ),
                   const SizedBox(height: 7),
                   Text(
@@ -662,10 +766,15 @@ class _HomeShellState extends State<HomeShell> {
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: colors.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 4),
-                  const Icon(Icons.keyboard_arrow_down, size: 16, color: AppColors.textMuted),
+                  Icon(Icons.keyboard_arrow_down, size: 16, color: colors.textMuted),
                 ],
               ),
             ),
@@ -675,7 +784,11 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _liveInputMonitorCard(EngineClient client, DeviceInfo? activeDevice) {
+  Widget _liveInputMonitorCard(
+    EngineClient client,
+    DeviceInfo? activeDevice,
+    AppPalette colors,
+  ) {
     final showLive =
         client.remapEnabled || (_useVirtualTestPad && (activeDevice?.isSimulated ?? false));
     final inp = showLive ? client.inputState : const ControllerInputState();
@@ -689,16 +802,20 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             Row(
               children: [
-                const Icon(Icons.sensors, size: 17, color: AppColors.cyan),
+                Icon(Icons.sensors, size: 17, color: colors.accent),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   'Live Input & Output Monitor',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: colors.textPrimary,
+                  ),
                 ),
                 const Spacer(),
                 Text(
                   activeDevice?.name ?? 'No Controller',
-                  style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  style: TextStyle(color: colors.textMuted, fontSize: 12),
                 ),
               ],
             ),
@@ -708,7 +825,8 @@ class _HomeShellState extends State<HomeShell> {
                 final wide = constraints.maxWidth >= 640;
                 final inputBox = _ioPanel(
                   title: showLive ? 'DETECTED INPUT' : 'DETECTED INPUT (STOPPED)',
-                  accent: showLive ? AppColors.cyan : AppColors.textMuted,
+                  accent: showLive ? colors.accent : colors.textMuted,
+                  colors: colors,
                   lx: inp.leftStickX,
                   ly: inp.leftStickY,
                   rx: inp.rightStickX,
@@ -729,7 +847,8 @@ class _HomeShellState extends State<HomeShell> {
                   title: client.remapEnabled
                       ? 'VIRTUAL OUTPUT (${client.activeProfile.name.toUpperCase()})'
                       : 'VIRTUAL OUTPUT (STOPPED)',
-                  accent: client.remapEnabled ? AppColors.emerald : AppColors.textMuted,
+                  accent: client.remapEnabled ? colors.active : colors.textMuted,
+                  colors: colors,
                   lx: out.leftStickX,
                   ly: out.leftStickY,
                   rx: out.rightStickX,
@@ -750,9 +869,9 @@ class _HomeShellState extends State<HomeShell> {
                   return Row(
                     children: [
                       Expanded(child: inputBox),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 10),
-                        child: Icon(Icons.arrow_forward_rounded, color: AppColors.textMuted),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Icon(Icons.arrow_forward_rounded, color: colors.textMuted),
                       ),
                       Expanded(child: outputBox),
                     ],
@@ -761,9 +880,9 @@ class _HomeShellState extends State<HomeShell> {
                 return Column(
                   children: [
                     inputBox,
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 8),
-                      child: Icon(Icons.arrow_downward_rounded, color: AppColors.textMuted),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Icon(Icons.arrow_downward_rounded, color: colors.textMuted),
                     ),
                     outputBox,
                   ],
@@ -779,6 +898,7 @@ class _HomeShellState extends State<HomeShell> {
   Widget _ioPanel({
     required String title,
     required Color accent,
+    required AppPalette colors,
     required double lx,
     required double ly,
     required double rx,
@@ -791,9 +911,9 @@ class _HomeShellState extends State<HomeShell> {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.bg,
+        color: colors.bg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: colors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -812,16 +932,16 @@ class _HomeShellState extends State<HomeShell> {
           const SizedBox(height: 8),
           Row(
             children: [
-              _miniStick('LS', lx, ly, accent),
+              _miniStick('LS', lx, ly, accent, colors),
               const SizedBox(width: 10),
-              _miniStick('RS', rx, ry, accent),
+              _miniStick('RS', rx, ry, accent, colors),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   children: [
-                    _miniTrigger('LT', lt, accent),
+                    _miniTrigger('LT', lt, accent, colors),
                     const SizedBox(height: 6),
-                    _miniTrigger('RT', rt, accent),
+                    _miniTrigger('RT', rt, accent, colors),
                   ],
                 ),
               ),
@@ -839,7 +959,7 @@ class _HomeShellState extends State<HomeShell> {
                       emptyHint,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
+                      style: TextStyle(color: colors.textMuted, fontSize: 11),
                     )
                   : SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -850,7 +970,7 @@ class _HomeShellState extends State<HomeShell> {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.16),
+                                color: accent.withValues(alpha: 0.14),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(color: accent.withValues(alpha: 0.45)),
                               ),
@@ -875,26 +995,34 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _miniStick(String label, double x, double y, Color accent) {
+  Widget _miniStick(String label, double x, double y, Color accent, AppPalette colors) {
     return Column(
       children: [
         SizedBox(
           width: 42,
           height: 42,
-          child: CustomPaint(painter: _MiniStickPainter(x: x, y: y, accent: accent)),
+          child: CustomPaint(
+            painter: _MiniStickPainter(
+              x: x,
+              y: y,
+              accent: accent,
+              wellColor: colors.surfaceElevated,
+              borderColor: colors.border,
+            ),
+          ),
         ),
         const SizedBox(height: 3),
-        Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+        Text(label, style: TextStyle(fontSize: 10, color: colors.textMuted)),
       ],
     );
   }
 
-  Widget _miniTrigger(String label, double value, Color accent) {
+  Widget _miniTrigger(String label, double value, Color accent, AppPalette colors) {
     return Row(
       children: [
         SizedBox(
           width: 20,
-          child: Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+          child: Text(label, style: TextStyle(fontSize: 10, color: colors.textMuted)),
         ),
         Expanded(
           child: ClipRRect(
@@ -902,7 +1030,7 @@ class _HomeShellState extends State<HomeShell> {
             child: LinearProgressIndicator(
               value: value.clamp(0.0, 1.0),
               minHeight: 6,
-              backgroundColor: AppColors.surfaceElevated,
+              backgroundColor: colors.surfaceElevated,
               valueColor: AlwaysStoppedAnimation(accent),
             ),
           ),
@@ -913,14 +1041,18 @@ class _HomeShellState extends State<HomeShell> {
           child: Text(
             '${(value.clamp(0.0, 1.0) * 100).round()}%',
             textAlign: TextAlign.end,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              color: colors.textPrimary,
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _driverHealthBar(SystemHealthModel health) {
+  Widget _driverHealthBar(SystemHealthModel health, AppPalette colors) {
     final ready = health.virtualGamepadAvailable;
     return Card(
       child: Padding(
@@ -932,7 +1064,7 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 Icon(
                   ready ? Icons.check_circle : Icons.warning_amber_rounded,
-                  color: ready ? AppColors.emerald : AppColors.amber,
+                  color: ready ? colors.active : colors.amber,
                   size: 16,
                 ),
                 const SizedBox(width: 8),
@@ -944,7 +1076,7 @@ class _HomeShellState extends State<HomeShell> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: ready ? AppColors.emerald : AppColors.amber,
+                      color: ready ? colors.active : colors.amber,
                     ),
                   ),
                 ),
@@ -957,10 +1089,10 @@ class _HomeShellState extends State<HomeShell> {
                   padding: const EdgeInsets.only(top: 2),
                   child: SelectableText(
                     step,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11,
-                      color: AppColors.textMuted,
+                      color: colors.textMuted,
                     ),
                   ),
                 ),
@@ -976,19 +1108,27 @@ class _MiniStickPainter extends CustomPainter {
   final double x;
   final double y;
   final Color accent;
+  final Color wellColor;
+  final Color borderColor;
 
-  _MiniStickPainter({required this.x, required this.y, required this.accent});
+  _MiniStickPainter({
+    required this.x,
+    required this.y,
+    required this.accent,
+    required this.wellColor,
+    required this.borderColor,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2 - 2;
-    canvas.drawCircle(center, radius, Paint()..color = AppColors.surfaceElevated);
+    canvas.drawCircle(center, radius, Paint()..color = wellColor);
     canvas.drawCircle(
       center,
       radius,
       Paint()
-        ..color = AppColors.border
+        ..color = borderColor
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
@@ -1001,5 +1141,9 @@ class _MiniStickPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MiniStickPainter old) =>
-      old.x != x || old.y != y || old.accent != accent;
+      old.x != x ||
+      old.y != y ||
+      old.accent != accent ||
+      old.wellColor != wellColor ||
+      old.borderColor != borderColor;
 }
