@@ -1,118 +1,119 @@
 # OpenWASD
 
-**Website & Live Gamepad Tester:** https://www.openwasd.com
+**Website:** https://www.openwasd.com  
+**Organization:** https://github.com/OpenWASD  
+**Website Repo:** https://github.com/OpenWASD/website
 
-**Free, open-source, cross-platform universal controller remapper** built with **Flutter** (cross-platform desktop UI) and **Rust** (low-latency native input/virtual-controller engine).
+**OpenWASD** is a free, MIT-licensed, cross-platform universal controller converter built with a **Flutter** desktop UI (`app/`) and a **125 Hz Rust** native engine (`engine/`).
 
-Use **any Bluetooth or wired controller** — including **Google Stadia Controller (USB & Bluetooth LE)**, Sony DualSense / DualShock 4, Nintendo Switch Pro / Joy-Con, Valve Steam Controller, Xbox, 8BitDo, and generic HID/DirectInput gamepads — in **any video game on Windows, Linux, or macOS** as a Virtual Xbox 360 controller, Virtual DualShock 4, or Keyboard & Mouse.
+Connect any Bluetooth or wired USB controller — including the **Google Stadia Controller (`18D1:9400`, Bluetooth LE & USB)**, Sony DualSense / DualShock 4, Nintendo Switch Pro, Xbox, 8BitDo, or generic HID/DirectInput pads — and convert it into a **Virtual Xbox 360**, **DualShock**, **Switch**, or **Keyboard & Mouse** layout recognized out of the box by Steam, Xbox PC, Epic Games, and emulators.
 
 ---
 
 ## Features
 
-- **Universal Controller Input**:
-  - Dedicated raw HID decoders for **Google Stadia Controller (`18D1:9400`, USB & Bluetooth LE)** (including **Assistant**, **Capture**, **Stadia Guide**, analog triggers, and dual-motor rumble), **Sony DualShock 4**, and **Sony DualSense**.
-  - Universal fallback (`gilrs` on Windows/macOS, `evdev` on Linux) for any other wired or Bluetooth gamepad.
-- **Virtual Controller & Hybrid Output**:
-  - **Virtual Xbox 360 (XInput)** — works out of the box with Steam, Xbox Game Pass, Epic Games, GOG, and emulators.
-  - **Virtual PlayStation DualShock 4** — for PlayStation button prompts and Remote Play.
-  - **Keyboard & Mouse** — turn any controller into a Steam Controller-style WASD + Mouse aim setup.
-  - **Hybrid Xbox 360 + KB/Mouse** — play natively as an Xbox 360 controller while mapping extra buttons (e.g., Stadia **Capture** → `F12` screenshot, Stadia **Assistant** → Hold for Desktop Mouse & Media controls!).
-- **Advanced Remapping Capabilities**:
-  - **4 Shift Layers** per profile (Hold or Toggle modifier to switch all buttons, sticks, and triggers on the fly).
-  - **Analog Stick Curves & Deadzones**: Inner radial deadzone, outer saturation, 5 curve presets (`Linear`, `Smooth`, `Aggressive`, `Delayed`, `Precision`), sensitivity, axis inversion, and live deflection plotter.
-  - **Hair-Triggers**: Instant digital snap or custom full-pull threshold for FPS games.
-  - **Turbo (Rapid Fire)** with configurable Hz/ms interval, **Toggle** latching, and timed **Macro / Combo** sequences.
-  - **Shareable JSON Profiles**: Import/export profiles cleanly across Windows, Linux, and macOS.
-  - **Built-in Virtual Test Pad**: Test every button, shift layer, curve, and macro directly inside the UI without even plugging in a controller.
+- **Automatic Bluetooth & USB Controller Detection**:
+  - Dedicated raw HID decoders for **Google Stadia Controller (`18D1:9400`, Bluetooth LE HOGP & USB)**, **Sony DualShock 4**, and **Sony DualSense**.
+  - Universal fallback (`gilrs` on Windows/macOS, `evdev` on Linux) for any other wired or Bluetooth gamepad, with automatic hot-plug rescanning.
+  - Automatically switches the detected-device box into a selector dropdown whenever **2 or more physical controllers** are connected.
+- **One-Click Profile Conversion & Global Stop**:
+  - Click any target square (**Xbox 360 Controller**, **DualShock Controller**, **Switch Controller**, or **More Controllers ▾ → Keyboard & Mouse**) to start converting immediately.
+  - Target squares stay greyed out and disabled until an input controller is detected.
+  - Always-visible global **Stop Converting** button in the top bar.
+- **Live Controller Outline & I/O Monitor**:
+  - Renders a live controller outline (custom **Google Stadia** outline when Stadia is connected, clean vector outline for other pads) with glowing button presses, real-time thumbstick motion, and L2/R2 analog trigger bars.
+  - Side-by-side **Live Input & Output Monitor** plus driver status bar.
+  - Built-in **Virtual Test Pad** (under **More Controllers ▾**) to test profiles without hardware.
+- **Clean Frameless Desktop Window**:
+  - Fixed `884×780`, non-scrolling, seamless draggable header with Minimize and Close controls.
+- **Low-Overhead Native Rust Engine**:
+  - Runs at 125 Hz over a local WebSocket JSON-RPC bridge (`ws://127.0.0.1:41937`), skipping redundant idle driver and telemetry updates to keep CPU usage near zero.
 
 ---
 
-## Architecture
+## Repository Structure
 
-```
+```text
 openwasd/
-├── app/                     # Flutter cross-platform desktop UI (Windows, macOS, Linux)
+├── app/                              # Flutter desktop UI (Windows, Linux, macOS)
+│   ├── assets/
+│   │   ├── brand/openwasd_icon.png   # App brand icon
+│   │   └── controllers/stadia_outline.png
 │   └── lib/
-│       ├── models/          # Strongly-typed JSON IPC models
-│       ├── services/        # WebSocket IPC client + auto-spawning engine manager
-│       ├── widgets/         # Interactive Controller Canvas, Binding Inspector, Curve Chart, Test Pad
-│       └── screens/         # Mapper, Sticks & Triggers, Profiles, Devices & Driver Setup
-├── engine/                  # Rust 125 Hz remapping daemon (`openwasd-engine`)
+│       ├── main.dart                 # App entrypoint
+│       ├── models/openwasd_models.dart
+│       ├── screens/home_shell.dart   # Seamless header, square conversion row, live I/O monitor
+│       ├── services/
+│       │   ├── engine_client.dart    # WebSocket client + auto-spawning Rust engine
+│       │   └── window_controls.dart  # Native frameless window bridge (minimize/close/drag)
+│       ├── theme/app_theme.dart
+│       └── widgets/controller_outline.dart
+├── engine/                           # Rust native controller engine (`openwasd-engine`)
 │   └── src/
-│       ├── controllers.rs   # VID/PID database + Google Stadia / DS4 / DualSense HID decoders
-│       ├── curves.rs        # Deadzone, response curves, hair-trigger math
-│       ├── remapper.rs      # Stateful Shift Layers, Turbo, Toggle, Macros, Hybrid outputs
-│       ├── presets.rs       # Built-in presets (Stadia->Xbox360, DS4, Steam KB+Mouse, FPS Pro)
-│       ├── storage.rs       # OS config directory JSON persistence
-│       ├── ipc.rs           # Local WebSocket JSON-RPC & telemetry server (127.0.0.1:41937)
+│       ├── controllers.rs            # VID/PID database + Stadia / DS4 / DualSense HID decoders
+│       ├── curves.rs                 # Stick deadzones, response curves, trigger thresholds
+│       ├── ipc.rs                    # Local WebSocket JSON-RPC & telemetry server (127.0.0.1:41937)
+│       ├── model.rs                  # Shared input, output, profile, and device models
+│       ├── presets.rs                # Built-in profiles (Xbox 360, DualShock, Switch, KB & Mouse)
+│       ├── remapper.rs               # Input-to-output mapping engine
+│       ├── storage.rs                # Local profile persistence
 │       └── platform/
-│           ├── windows.rs   # HIDAPI + gilrs + ViGEmBus (Xbox 360/DS4) + Win32 SendInput
-│           ├── linux.rs     # Native evdev + EVIOCGRAB hiding + kernel /dev/uinput
-│           └── macos.rs     # IOKit HIDAPI + CoreGraphics CGEvent KB/Mouse
-├── scripts/                 # One-command OS build scripts & Linux udev rules
-└── .github/workflows/       # Automated CI builds for Windows, macOS, and Linux
+│           ├── windows.rs            # HIDAPI + gilrs + ViGEmBus (Xbox 360) + Win32 SendInput
+│           ├── linux.rs              # Native evdev + EVIOCGRAB + kernel /dev/uinput
+│           └── macos.rs              # IOKit HIDAPI + CoreGraphics CGEvent KB/Mouse
+├── scripts/                          # OS build scripts, Windows Inno Setup installer, Linux udev rules
+└── .github/workflows/                # Automated CI builds and releases (Windows, Linux, macOS)
 ```
 
 ---
 
-## Windows Quick Start (Primary Target — Google Stadia & Any Controller)
+## Windows Quick Start (Google Stadia & Any Controller)
 
-### 1. One-Time Free Virtual Driver Setup on Windows
-To let Windows games see a real Virtual Xbox 360 / DualShock 4 controller:
+### 1. One-Time Free Virtual Driver Setup
+To let Windows games (Steam, Xbox PC, Epic, emulators) detect the virtual Xbox 360 controller:
 
 1. **Install ViGEmBus** (free, open-source signed virtual controller driver):
-   - Download & run the latest installer from [nefarius/ViGEmBus Releases](https://github.com/nefarius/ViGEmBus/releases/latest).
-2. **Install HidHide** (free, open-source — prevents "double input" in games that read both DirectInput and XInput):
-   - Download & run from [nefarius/HidHide Releases](https://github.com/nefarius/HidHide/releases/latest).
-   - Open **HidHide Configuration Client**:
-     - Under **Applications**, add `openwasd-engine.exe`.
-     - Under **Devices**, check your physical controller (e.g., *Google LLC Stadia Controller* or *HID-compliant game controller*) and enable **Enable device hiding**.
+   - Download and run the latest release from [nefarius/ViGEmBus Releases](https://github.com/nefarius/ViGEmBus/releases/latest) (or run `.\scripts\install-vigem.ps1`).
+2. **Optional — Install HidHide** (prevents "double input" in games that read both raw HID and XInput simultaneously):
+   - Download from [nefarius/HidHide Releases](https://github.com/nefarius/HidHide/releases/latest).
+   - Add `openwasd-engine.exe` under **Applications**, check your physical controller under **Devices**, and enable device hiding.
 
-### 2. Build & Run on Windows
-Prerequisites: [Rust](https://rustup.rs/), [Flutter SDK](https://docs.flutter.dev/get-started/install/windows/desktop), and Visual Studio 2022 with **Desktop development with C++**.
+### 2. Local Development in VS Code
+Prerequisites: [VS Code](https://code.visualstudio.com/), [Rust (`rustup`)](https://rustup.rs/), [Flutter SDK](https://docs.flutter.dev/get-started/install/windows/desktop), and the headless **Microsoft C++ Build Tools** (Desktop development with C++ workload — no Visual Studio IDE required).
 
 ```powershell
-# Build both Rust engine + Flutter Windows app into a portable Release folder:
-.\scripts\build-windows.ps1
+git clone https://github.com/OpenWASD/openwasd.git
+cd openwasd
 
-# Launch the app:
-.\app\build\windows\x64\runner\Release\openwasd_app.exe
-```
-
-Or during development (in two terminals):
-```powershell
-# Terminal 1: Start the Rust engine
+# Terminal 1 — Start the Rust engine
 cd engine
 cargo run
 
-# Terminal 2: Launch the Flutter desktop app
+# Terminal 2 — Launch the Flutter desktop app
 cd app
+flutter pub get
 flutter run -d windows
 ```
 
-### Using a Google Stadia Controller as an Xbox 360 Controller
-1. Pair your Bluetooth-unlocked Stadia Controller in Windows Bluetooth Settings (or plug it in via USB-C).
-2. Launch **OpenWASD** → select **Google Stadia Controller** under **Devices**.
-3. Keep the default **Google Stadia → Xbox 360 (Universal)** preset selected and click **APPLY REMAP**.
-4. Play any game (Steam, Xbox Game Pass, Epic, emulators):
-   - All buttons, sticks, and analog triggers work natively as an **Xbox 360** controller.
-   - Press **Capture** for an instant **F12** screenshot.
-   - Hold **Assistant** to switch to **Shift Layer 1 (Desktop & Media)** — Right Stick moves the mouse, A/B are Left/Right Click, D-pad controls Volume & Play/Pause, RB is Alt+Tab!
+### 3. Build a Standalone Release Bundle
+```powershell
+.\scripts\build-windows.ps1
+.\app\build\windows\x64\runner\Release\openwasd_app.exe
+```
 
 ---
 
-## Linux Setup (Native Kernel Drivers — Zero Third-Party Installers)
+## Linux Setup
 
-Linux includes both `evdev` (with exclusive `EVIOCGRAB` double-input prevention) and `uinput` (Virtual Xbox 360 / DS4 / Keyboard & Mouse) built directly into the kernel.
+Linux uses built-in kernel `evdev` (with exclusive `EVIOCGRAB`) and `/dev/uinput` — no third-party virtual controller driver required.
 
 ```bash
-# 1. Install udev rules for non-root /dev/uinput and Stadia/PS/Switch HID permissions:
+# Install udev rules for non-root /dev/uinput and HID controller permissions
 sudo cp scripts/99-openwasd.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
-sudo usermod -aG input "$USER"   # log out & back in once
+sudo usermod -aG input "$USER"   # log out and back in once
 
-# 2. Build and bundle:
+# Build release bundle
 ./scripts/build-linux.sh
 ```
 
@@ -123,20 +124,31 @@ sudo usermod -aG input "$USER"   # log out & back in once
 ```bash
 ./scripts/build-macos.sh
 ```
-Grant **Accessibility** and **Input Monitoring** permissions to OpenWASD in **System Settings → Privacy & Security** for Keyboard & Mouse remapping. *(Note: Virtual Xbox/DS4 gamepads on macOS additionally require an Apple-signed DriverKit virtual HID extension.)*
+
+Grant **Accessibility** and **Input Monitoring** permissions in **System Settings → Privacy & Security** for Keyboard & Mouse output.
 
 ---
 
 ## Running Tests
 
 ```bash
-# Rust engine unit tests (Stadia/DS4/DualSense HID decoding, curves, shift layers, turbo, toggle, macros, storage)
+# Rust engine unit tests
 cd engine && cargo test
 
-# Flutter widget & state tests
-cd app && flutter test
+# Flutter widget tests & static analysis
+cd app && flutter test --reporter expanded && flutter analyze --no-fatal-infos
 ```
+
+---
+
+## Contributing
+
+1. Branch off `main` (`git checkout -b feat/your-change`).
+2. Run `cargo test` in `engine/` and `flutter test` in `app/`.
+3. Open a Pull Request into `main` for review and **Squash and merge** once CI checks pass.
+
+---
 
 ## License
 
-MIT — 100% free and open-source forever.
+[MIT](LICENSE) — 100% free and open-source forever.
