@@ -86,7 +86,10 @@ class _HomeShellState extends State<HomeShell> {
                       Expanded(
                         child: ControllerOutlineView(
                           device: activeDevice,
-                          input: client.inputState,
+                          input: (client.remapEnabled ||
+                                  (_useVirtualTestPad && (activeDevice?.isSimulated ?? false)))
+                              ? client.inputState
+                              : const ControllerInputState(),
                           isConverting: client.remapEnabled && activeDevice != null,
                           interactiveTestMode:
                               _useVirtualTestPad && (activeDevice?.isSimulated ?? false),
@@ -125,132 +128,139 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// Seamless top header integrated directly into the app canvas (no distinct OS toolbar).
-  /// Dragging empty space moves the frameless window; exposes only Minimize and Close.
+  /// Dragging the title/empty area moves the frameless window; header buttons stay outside
+  /// the drag detector so clicks on Stop/Scan/Minimize/Close are never hijacked.
   Widget _seamlessHeader(EngineClient client) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: (_) => WindowControls.startDrag(),
-      child: SizedBox(
-        height: 44,
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(9),
-              child: Image.asset(
-                'assets/brand/openwasd_icon.png',
-                width: 34,
-                height: 34,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'OpenWASD',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, height: 1.1),
-                  ),
-                  Text(
-                    'Controller Converter',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            // Global Stop button (always visible, highlighted when converting is active)
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surface,
-                foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
-                side: BorderSide(
-                  color: client.remapEnabled ? AppColors.coral : AppColors.border,
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                minimumSize: const Size(0, 32),
-              ),
-              onPressed: client.remapEnabled ? () => client.setRemapEnabled(false) : null,
-              icon: const Icon(Icons.stop_circle_outlined, size: 15),
-              label: Text(
-                client.remapEnabled ? 'Stop Converting' : 'Stopped',
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-              decoration: BoxDecoration(
-                color: (client.connected ? AppColors.emerald : AppColors.amber)
-                    .withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: (client.connected ? AppColors.emerald : AppColors.amber)
-                      .withValues(alpha: 0.45),
-                ),
-              ),
+    return SizedBox(
+      height: 44,
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) => WindowControls.startDrag(),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: client.connected ? AppColors.emerald : AppColors.amber,
-                      shape: BoxShape.circle,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: Image.asset(
+                      'assets/brand/openwasd_icon.png',
+                      width: 34,
+                      height: 34,
+                      fit: BoxFit.cover,
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Text(
-                    client.connected ? 'Engine Connected' : 'Local Preview',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: client.connected ? AppColors.emerald : AppColors.amber,
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'OpenWASD',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, height: 1.1),
+                        ),
+                        Text(
+                          'Controller Converter',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 6),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                minimumSize: const Size(0, 32),
-                side: const BorderSide(color: AppColors.border),
+          ),
+          const SizedBox(width: 8),
+          // Global Stop button (always visible, highlighted when converting is active)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surface,
+              foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
+              side: BorderSide(
+                color: client.remapEnabled ? AppColors.coral : AppColors.border,
               ),
-              onPressed: client.scanDevices,
-              icon: const Icon(Icons.refresh, size: 14),
-              label: const Text('Scan', style: TextStyle(fontSize: 11)),
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              minimumSize: const Size(0, 32),
             ),
-            const SizedBox(width: 8),
-            Container(width: 1, height: 18, color: AppColors.border),
-            const SizedBox(width: 4),
-            _windowControlButton(
-              key: const ValueKey('window_minimize_btn'),
-              icon: Icons.remove_rounded,
-              tooltip: 'Minimize',
-              onTap: WindowControls.minimize,
+            onPressed: client.remapEnabled ? () => client.setRemapEnabled(false) : null,
+            icon: const Icon(Icons.stop_circle_outlined, size: 15),
+            label: Text(
+              client.remapEnabled ? 'Stop Converting' : 'Stopped',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
             ),
-            const SizedBox(width: 2),
-            _windowControlButton(
-              key: const ValueKey('window_close_btn'),
-              icon: Icons.close_rounded,
-              tooltip: 'Close',
-              isClose: true,
-              onTap: () {
-                client.shutdownEngine();
-                WindowControls.close();
-              },
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+            decoration: BoxDecoration(
+              color: (client.connected ? AppColors.emerald : AppColors.amber)
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: (client.connected ? AppColors.emerald : AppColors.amber)
+                    .withValues(alpha: 0.45),
+              ),
             ),
-          ],
-        ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: client.connected ? AppColors.emerald : AppColors.amber,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  client.connected ? 'Engine Connected' : 'Local Preview',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: client.connected ? AppColors.emerald : AppColors.amber,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              minimumSize: const Size(0, 32),
+              side: const BorderSide(color: AppColors.border),
+            ),
+            onPressed: client.scanDevices,
+            icon: const Icon(Icons.refresh, size: 14),
+            label: const Text('Scan', style: TextStyle(fontSize: 11)),
+          ),
+          const SizedBox(width: 8),
+          Container(width: 1, height: 18, color: AppColors.border),
+          const SizedBox(width: 4),
+          _windowControlButton(
+            key: const ValueKey('window_minimize_btn'),
+            icon: Icons.remove_rounded,
+            tooltip: 'Minimize',
+            onTap: WindowControls.minimize,
+          ),
+          const SizedBox(width: 2),
+          _windowControlButton(
+            key: const ValueKey('window_close_btn'),
+            icon: Icons.close_rounded,
+            tooltip: 'Close',
+            isClose: true,
+            onTap: () {
+              client.shutdownEngine();
+              WindowControls.close();
+            },
+          ),
+        ],
       ),
     );
   }
@@ -666,8 +676,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _liveInputMonitorCard(EngineClient client, DeviceInfo? activeDevice) {
-    final inp = client.inputState;
-    final out = client.outputFrame;
+    final showLive =
+        client.remapEnabled || (_useVirtualTestPad && (activeDevice?.isSimulated ?? false));
+    final inp = showLive ? client.inputState : const ControllerInputState();
+    final out = client.remapEnabled ? client.outputFrame : const VirtualOutputFrame();
 
     return Card(
       child: Padding(
@@ -695,14 +707,17 @@ class _HomeShellState extends State<HomeShell> {
               builder: (context, constraints) {
                 final wide = constraints.maxWidth >= 640;
                 final inputBox = _ioPanel(
-                  title: 'DETECTED INPUT',
-                  accent: AppColors.cyan,
+                  title: showLive ? 'DETECTED INPUT' : 'DETECTED INPUT (STOPPED)',
+                  accent: showLive ? AppColors.cyan : AppColors.textMuted,
                   lx: inp.leftStickX,
                   ly: inp.leftStickY,
                   rx: inp.rightStickX,
                   ry: inp.rightStickY,
                   lt: inp.leftTrigger,
                   rt: inp.rightTrigger,
+                  emptyHint: showLive
+                      ? 'Press any button on your controller to test...'
+                      : 'Stopped — select a target above to start.',
                   badges: inp.buttons
                       .map((b) => LogicalButton.label(
                             b,
@@ -721,6 +736,9 @@ class _HomeShellState extends State<HomeShell> {
                   ry: out.rightStickY,
                   lt: out.leftTrigger,
                   rt: out.rightTrigger,
+                  emptyHint: client.remapEnabled
+                      ? 'Press any button on your controller to test...'
+                      : 'Virtual controller stopped.',
                   badges: [
                     ...out.gamepadButtons
                         .map((b) => LogicalButton.label(b, controllerKind: 'xbox')),
@@ -767,6 +785,7 @@ class _HomeShellState extends State<HomeShell> {
     required double ry,
     required double lt,
     required double rt,
+    required String emptyHint,
     required List<String> badges,
   }) {
     return Container(
@@ -781,6 +800,8 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           Text(
             title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: accent,
               fontSize: 10,
@@ -807,32 +828,47 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: badges.isEmpty
-                ? const [
-                    Text(
-                      'Press any button on your controller to test...',
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-                    ),
-                  ]
-                : badges
-                    .map(
-                      (label) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: accent.withValues(alpha: 0.45)),
-                        ),
-                        child: Text(
-                          label,
-                          style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w700),
-                        ),
-                      ),
+          // Fixed-height badge strip so pressed button chips never change card height
+          // or cause the controller outline above to jump vertically.
+          SizedBox(
+            height: 28,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: badges.isEmpty
+                  ? Text(
+                      emptyHint,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
                     )
-                    .toList(),
+                  : SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < badges.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: accent.withValues(alpha: 0.45)),
+                              ),
+                              child: Text(
+                                badges[i],
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+            ),
           ),
         ],
       ),

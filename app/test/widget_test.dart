@@ -124,4 +124,66 @@ void main() {
     expect(find.text('2 DETECTED'), findsOneWidget);
     expect(find.byKey(const ValueKey('multi_device_dropdown')), findsOneWidget);
   });
+
+  testWidgets('Pressing buttons does not shift controller outline height, and Stop clears active input',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(884, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final client = EngineClient(autoConnect: false);
+    addTearDown(client.dispose);
+
+    client.devices = [
+      const DeviceInfo(
+        id: 'hid:stadia-bt-1',
+        name: 'Google Stadia Controller',
+        vendorId: 0x18D1,
+        productId: 0x9400,
+        kind: 'google_stadia',
+        connection: 'bluetooth',
+        connected: true,
+        isSimulated: false,
+      ),
+      client.devices.first,
+    ];
+    client.selectedDeviceId = 'hid:stadia-bt-1';
+
+    await tester.pumpWidget(OpenWasdApp(client: client));
+    await tester.pumpAndSettle();
+
+    // Start converting to Xbox 360
+    await tester.tap(find.text('Xbox 360\nController'));
+    await tester.pumpAndSettle();
+
+    final outlineFinder = find.byType(Image).last;
+    final rectBefore = tester.getRect(outlineFinder);
+
+    // Simulate multiple simultaneous pressed buttons
+    client.inputState = const ControllerInputState(
+      buttons: {LogicalButton.south, LogicalButton.assistant, LogicalButton.capture},
+    );
+    client.outputFrame = const VirtualOutputFrame(
+      gamepadButtons: {LogicalButton.south},
+    );
+    client.notifyListeners();
+    await tester.pumpAndSettle();
+
+    final rectDuringPress = tester.getRect(outlineFinder);
+    expect(rectDuringPress.top, equals(rectBefore.top));
+    expect(rectDuringPress.height, equals(rectBefore.height));
+    expect(find.text('Assistant'), findsOneWidget);
+    expect(find.text('Capture'), findsOneWidget);
+
+    // Clicking Stop Converting clears active input badges and stops showing input on outline
+    await tester.tap(find.text('Stop Converting'));
+    await tester.pumpAndSettle();
+
+    expect(client.remapEnabled, isFalse);
+    expect(client.inputState.buttons, isEmpty);
+    expect(client.outputFrame.gamepadButtons, isEmpty);
+    expect(find.text('Assistant'), findsNothing);
+    expect(find.text('Capture'), findsNothing);
+    expect(tester.getRect(outlineFinder).height, equals(rectBefore.height));
+  });
 }
