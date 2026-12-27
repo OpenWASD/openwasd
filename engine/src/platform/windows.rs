@@ -74,7 +74,7 @@ impl WindowsBackend {
             open_hid: HashMap::new(),
             gilrs_states: HashMap::new(),
             virtual_pad: ActiveVirtualPad::None,
-            target_type: VirtualTargetType::HybridXboxKbMouse,
+            target_type: VirtualTargetType::Xbox360,
             prev_keys: BTreeSet::new(),
             prev_mouse_buttons: BTreeSet::new(),
         }
@@ -373,9 +373,7 @@ impl PlatformBackend for WindowsBackend {
         self.target_type = target;
 
         match target {
-            VirtualTargetType::Xbox360
-            | VirtualTargetType::HybridXboxKbMouse
-            | VirtualTargetType::DualShock4 => {
+            VirtualTargetType::Xbox360 | VirtualTargetType::DualShock4 => {
                 if matches!(target, VirtualTargetType::DualShock4) {
                     warn!("vigem-client 0.1.x DualShock4 output is experimental; emulating Virtual Xbox 360 via ViGEmBus.");
                 }

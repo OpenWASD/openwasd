@@ -8,8 +8,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../models/openwasd_models.dart';
 
 /// Connects to the local `openwasd-engine` Rust daemon over WebSocket (`ws://127.0.0.1:41937`),
-/// auto-launching the bundled engine binary when available, and gracefully providing a
-/// standalone local preview state when offline or inside widget tests.
+/// auto-launching the bundled engine binary when available.
 class EngineClient extends ChangeNotifier {
   static const int defaultPort = 41937;
 
@@ -29,18 +28,14 @@ class EngineClient extends ChangeNotifier {
   SystemHealthModel health = const SystemHealthModel(
     os: 'windows',
     virtualGamepadAvailable: false,
-    virtualGamepadDriver: 'ViGEmBus (Xbox 360 / DualShock 4)',
-    deviceHidingAvailable: false,
-    deviceHidingDriver: 'HidHide (Nefarius)',
-    keyboardMouseAvailable: true,
-    warnings: ['Connecting to OpenWASD Engine...'],
+    virtualGamepadDriver: 'ViGEmBus (Xbox 360)',
     setupSteps: [
       'Start openwasd-engine or launch the bundled OpenWASD desktop app.',
     ],
   );
 
-  List<DeviceInfo> devices = [
-    const DeviceInfo(
+  List<DeviceInfo> devices = const [
+    DeviceInfo(
       id: 'sim-stadia-01',
       name: 'Google Stadia Controller (Virtual Test Pad)',
       vendorId: 0x18D1,
@@ -49,11 +44,33 @@ class EngineClient extends ChangeNotifier {
       connection: 'virtual',
       connected: true,
       isSimulated: true,
-      batteryPercent: 92,
     ),
   ];
 
-  List<RemapProfileModel> profiles = _builtInFallbackProfiles();
+  List<RemapProfileModel> profiles = const [
+    RemapProfileModel(
+      id: 'preset-xbox360',
+      name: 'Xbox 360 Controller',
+      description:
+          'Converts your connected controller 1:1 into a native Xbox 360 controller so Steam, Xbox PC (Game Pass), and Windows games recognize it out of the box.',
+      target: 'xbox360',
+    ),
+    RemapProfileModel(
+      id: 'preset-universal-ds4',
+      name: 'PlayStation DualShock 4',
+      description:
+          'Emulates a Sony DualShock 4 controller layout for PlayStation button prompts and Remote Play.',
+      target: 'dual_shock4',
+    ),
+    RemapProfileModel(
+      id: 'preset-steam-kb-mouse',
+      name: 'Keyboard & Mouse',
+      description:
+          'Maps left stick to WASD, right stick to Mouse, and triggers to Left/Right Click.',
+      target: 'keyboard_mouse',
+    ),
+  ];
+
   String selectedDeviceId = 'sim-stadia-01';
   String activeProfileId = 'preset-xbox360';
 
@@ -103,12 +120,14 @@ class EngineClient extends ChangeNotifier {
   Future<void> _trySpawnEngine() async {
     if (kIsWeb) return;
     final binName = Platform.isWindows ? 'openwasd-engine.exe' : 'openwasd-engine';
+    final sep = Platform.pathSeparator;
     final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final cwd = Directory.current.path;
     final candidates = [
-      '$exeDir${Platform.pathSeparator}$binName',
-      '${Directory.current.path}${Platform.pathSeparator}$binName',
-      '${Directory.current.path}${Platform.pathSeparator}..${Platform.pathSeparator}engine${Platform.pathSeparator}target${Platform.pathSeparator}release${Platform.pathSeparator}$binName',
-      '${Directory.current.path}${Platform.pathSeparator}..${Platform.pathSeparator}engine${Platform.pathSeparator}target${Platform.pathSeparator}debug${Platform.pathSeparator}$binName',
+      '$exeDir$sep$binName',
+      '$cwd$sep$binName',
+      '$cwd$sep..${sep}engine${sep}target${sep}release$sep$binName',
+      '$cwd$sep..${sep}engine${sep}target${sep}debug$sep$binName',
     ];
     for (final path in candidates) {
       if (File(path).existsSync()) {
@@ -123,8 +142,7 @@ class EngineClient extends ChangeNotifier {
   Future<void> _tryConnect() async {
     if (_disposed) return;
     try {
-      final uri = Uri.parse('ws://127.0.0.1:$port');
-      final ch = WebSocketChannel.connect(uri);
+      final ch = WebSocketChannel.connect(Uri.parse('ws://127.0.0.1:$port'));
       await ch.ready.timeout(const Duration(milliseconds: 900));
       _channel = ch;
       connected = true;
@@ -208,32 +226,22 @@ class EngineClient extends ChangeNotifier {
     _send({'cmd': 'set_remap_enabled', 'enabled': enabled});
   }
 
-  void saveProfile(RemapProfileModel profile) {
-    final idx = profiles.indexWhere((p) => p.id == profile.id);
-    if (idx >= 0) {
-      profiles[idx] = profile;
-    } else {
-      profiles = [...profiles, profile];
-    }
-    notifyListeners();
-    _send({'cmd': 'save_profile', 'profile': profile.toJson()});
-  }
-
-  void deleteProfile(String profileId) {
-    if (profiles.length <= 1) return;
-    profiles = profiles.where((p) => p.id != profileId).toList();
-    if (activeProfileId == profileId) {
-      activeProfileId = profiles.first.id;
-    }
-    notifyListeners();
-    _send({'cmd': 'delete_profile', 'profile_id': profileId});
-  }
-
   void updateSimulatedInput(ControllerInputState next) {
     inputState = next;
     if (!connected) {
-      // Lightweight local preview evaluation when running offline/in tests
-      outputFrame = _evaluatePreviewFrame(activeProfile, next);
+      outputFrame = VirtualOutputFrame(
+        gamepadButtons: activeProfile.target == 'keyboard_mouse' ? const {} : next.buttons,
+        leftStickX: next.leftStickX,
+        leftStickY: next.leftStickY,
+        rightStickX: next.rightStickX,
+        rightStickY: next.rightStickY,
+        leftTrigger: next.leftTrigger,
+        rightTrigger: next.rightTrigger,
+        heldKeys: activeProfile.target == 'keyboard_mouse' &&
+                next.buttons.contains(LogicalButton.south)
+            ? const {'space'}
+            : const {},
+      );
     }
     notifyListeners();
     _send({'cmd': 'set_simulated_input', 'input': next.toJson()});
@@ -244,49 +252,6 @@ class EngineClient extends ChangeNotifier {
     _send({'cmd': 'reset_simulated_input'});
   }
 
-  VirtualOutputFrame _evaluatePreviewFrame(RemapProfileModel profile, ControllerInputState inp) {
-    var activeLayer = 0;
-    final base = profile.layerAt(0);
-    for (final entry in base.buttons.entries) {
-      if (inp.buttons.contains(entry.key)) {
-        for (final act in entry.value.actions) {
-          if (act.type == 'shift_layer' && act.layer != null) {
-            activeLayer = act.layer!;
-          }
-        }
-      }
-    }
-    final layer = profile.layerAt(activeLayer);
-    final outBtns = <String>{};
-    final outKeys = <String>{};
-    final outMouse = <String>{};
-    for (final b in inp.buttons) {
-      final binding = layer.buttons[b] ?? base.buttons[b];
-      if (binding == null) {
-        outBtns.add(b);
-        continue;
-      }
-      for (final a in binding.actions) {
-        if (a.type == 'gamepad_button' && a.button != null) outBtns.add(a.button!);
-        if (a.type == 'key' && a.key != null) outKeys.add(a.key!);
-        if (a.type == 'key_chord' && a.keys != null) outKeys.addAll(a.keys!);
-        if (a.type == 'mouse_button' && a.button != null) outMouse.add(a.button!);
-      }
-    }
-    return VirtualOutputFrame(
-      activeLayer: activeLayer,
-      gamepadButtons: outBtns,
-      leftStickX: inp.leftStickX,
-      leftStickY: inp.leftStickY,
-      rightStickX: inp.rightStickX,
-      rightStickY: inp.rightStickY,
-      leftTrigger: inp.leftTrigger,
-      rightTrigger: inp.rightTrigger,
-      heldKeys: outKeys,
-      heldMouseButtons: outMouse,
-    );
-  }
-
   @override
   void dispose() {
     _disposed = true;
@@ -295,95 +260,5 @@ class EngineClient extends ChangeNotifier {
     _channel?.sink.close();
     _engineProcess?.kill();
     super.dispose();
-  }
-
-  static List<RemapProfileModel> _builtInFallbackProfiles() {
-    final standardButtons = <String, ButtonBindingModel>{
-      for (final b in [
-        LogicalButton.south,
-        LogicalButton.east,
-        LogicalButton.west,
-        LogicalButton.north,
-        LogicalButton.leftBumper,
-        LogicalButton.rightBumper,
-        LogicalButton.back,
-        LogicalButton.start,
-        LogicalButton.guide,
-        LogicalButton.leftStick,
-        LogicalButton.rightStick,
-        LogicalButton.dpadUp,
-        LogicalButton.dpadDown,
-        LogicalButton.dpadLeft,
-        LogicalButton.dpadRight,
-      ])
-        b: ButtonBindingModel(
-          actions: [OutputActionModel(type: 'gamepad_button', button: b)],
-        ),
-    };
-
-    final mainLayer = ShiftLayerModel(
-      index: 0,
-      name: 'Main',
-      colorHex: '#10B981',
-      buttons: standardButtons,
-      leftStick: const StickConfigModel(outputMode: 'left_stick'),
-      rightStick: const StickConfigModel(outputMode: 'right_stick'),
-      leftTrigger: const TriggerConfigModel(outputMode: 'left_trigger'),
-      rightTrigger: const TriggerConfigModel(outputMode: 'right_trigger'),
-    );
-
-    return [
-      RemapProfileModel(
-        id: 'preset-xbox360',
-        name: 'Xbox 360 Controller',
-        description:
-            'Converts your connected controller 1:1 into a native Xbox 360 controller so Steam, Xbox PC (Game Pass), and Windows games recognize it out of the box.',
-        target: 'xbox360',
-        sourceHint: 'google_stadia',
-        hidePhysicalDevice: true,
-        passThroughRumble: true,
-        layers: [mainLayer],
-      ),
-      RemapProfileModel(
-        id: 'preset-universal-ds4',
-        name: 'Universal → PlayStation DualShock 4',
-        description:
-            'Emulates a Sony DualShock 4 controller layout for PlayStation button prompts and Remote Play.',
-        target: 'dual_shock4',
-        sourceHint: 'dual_shock4',
-        hidePhysicalDevice: true,
-        passThroughRumble: true,
-        layers: [mainLayer],
-      ),
-      RemapProfileModel(
-        id: 'preset-steam-kb-mouse',
-        name: 'Steam-Style FPS & Desktop (KB + Mouse)',
-        description:
-            'Maps sticks to WASD + Mouse and triggers to Left/Right Click for games without native controller support.',
-        target: 'keyboard_mouse',
-        sourceHint: 'steam_controller',
-        hidePhysicalDevice: true,
-        passThroughRumble: false,
-        layers: [
-          ShiftLayerModel(
-            index: 0,
-            name: 'KB + Mouse',
-            colorHex: '#06B6D4',
-            buttons: const {
-              LogicalButton.south: ButtonBindingModel(
-                actions: [OutputActionModel(type: 'key', key: 'space')],
-              ),
-              LogicalButton.east: ButtonBindingModel(
-                actions: [OutputActionModel(type: 'key', key: 'left_ctrl')],
-              ),
-            },
-            leftStick: const StickConfigModel(outputMode: 'wasd_keys'),
-            rightStick: const StickConfigModel(outputMode: 'mouse'),
-            leftTrigger: const TriggerConfigModel(outputMode: 'mouse_right'),
-            rightTrigger: const TriggerConfigModel(outputMode: 'mouse_left'),
-          ),
-        ],
-      ),
-    ];
   }
 }

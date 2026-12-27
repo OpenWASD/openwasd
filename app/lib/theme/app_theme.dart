@@ -8,19 +8,9 @@ class AppColors {
   static const cyan = Color(0xFF06B6D4);
   static const emerald = Color(0xFF10B981);
   static const amber = Color(0xFFF59E0B);
-  static const purple = Color(0xFFA855F7);
   static const coral = Color(0xFFEF4444);
   static const textPrimary = Color(0xFFF1F5F9);
   static const textMuted = Color(0xFF94A3B8);
-
-  static Color fromHex(String hex, {Color fallback = cyan}) {
-    final cleaned = hex.replaceFirst('#', '');
-    if (cleaned.length == 6) {
-      final v = int.tryParse('FF$cleaned', radix: 16);
-      if (v != null) return Color(v);
-    }
-    return fallback;
-  }
 }
 
 class AppTheme {
@@ -44,45 +34,6 @@ class AppTheme {
         ),
       ),
       dividerColor: AppColors.border,
-      navigationRailTheme: const NavigationRailThemeData(
-        backgroundColor: AppColors.surface,
-        indicatorColor: Color(0x2806B6D4),
-        selectedIconTheme: IconThemeData(color: AppColors.cyan),
-        unselectedIconTheme: IconThemeData(color: AppColors.textMuted),
-        selectedLabelTextStyle: TextStyle(
-          color: AppColors.textPrimary,
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-        unselectedLabelTextStyle: TextStyle(
-          color: AppColors.textMuted,
-          fontSize: 12,
-        ),
-      ),
-      sliderTheme: SliderThemeData(
-        activeTrackColor: AppColors.cyan,
-        inactiveTrackColor: AppColors.border,
-        thumbColor: AppColors.cyan,
-        overlayColor: AppColors.cyan.withValues(alpha: 0.2),
-        trackHeight: 4,
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.surfaceElevated,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.cyan, width: 1.5),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
     );
   }
 }

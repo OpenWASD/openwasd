@@ -3,13 +3,13 @@ use crate::model::{
     ControllerInputState, DeviceInfo, RemapProfile, SystemHealth, VirtualOutputFrame,
 };
 use crate::platform::{create_platform_backend, PlatformBackend};
-use crate::remapper::RemapEngine;
+use crate::remapper::remap_frame;
 use crate::storage::ProfileStore;
 use anyhow::Result;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::broadcast;
 use tokio_tungstenite::tungstenite::Message;
@@ -17,7 +17,7 @@ use tracing::{error, info, warn};
 
 pub const DEFAULT_IPC_PORT: u16 = 41937;
 
-/// Commands sent from the Flutter UI (or CLI) over WebSocket JSON.
+/// Commands sent from the Flutter UI over local WebSocket JSON.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum ClientCommand {
@@ -25,15 +25,13 @@ pub enum ClientCommand {
     ScanDevices,
     SelectDevice { device_id: String },
     SelectProfile { profile_id: String },
-    SaveProfile { profile: RemapProfile },
-    DeleteProfile { profile_id: String },
     SetRemapEnabled { enabled: bool },
-    /// Inject simulated physical controller input (for testing profiles without hardware).
+    /// Inject simulated controller input for testing without physical hardware.
     SetSimulatedInput { input: ControllerInputState },
     ResetSimulatedInput,
 }
 
-/// Messages pushed from the Rust engine to all connected Flutter UI clients.
+/// Messages pushed from the Rust engine to connected Flutter UI clients.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ServerEvent {
@@ -59,8 +57,6 @@ pub enum ServerEvent {
 
 struct EngineCore {
     backend: Box<dyn PlatformBackend>,
-    store: ProfileStore,
-    remapper: RemapEngine,
     devices: Vec<DeviceInfo>,
     profiles: Vec<RemapProfile>,
     selected_device_id: String,
@@ -79,7 +75,6 @@ impl EngineCore {
         let active_profile_id = profiles
             .iter()
             .find(|p| p.id == "preset-xbox360")
-            .or_else(|| profiles.iter().find(|p| p.id == "preset-stadia-xbox360"))
             .or_else(|| profiles.first())
             .map(|p| p.id.clone())
             .unwrap_or_default();
@@ -90,8 +85,6 @@ impl EngineCore {
 
         Ok(Self {
             backend,
-            store,
-            remapper: RemapEngine::new(),
             devices,
             profiles,
             selected_device_id,
@@ -123,7 +116,7 @@ impl EngineCore {
         }
     }
 
-    /// Rescans physical USB/Bluetooth controllers and returns `true` if the detected set changed.
+    /// Rescans physical USB/Bluetooth controllers; returns `true` if the detected set changed.
     fn rescan_devices(&mut self) -> bool {
         let old_ids: Vec<String> = self.devices.iter().map(|d| d.id.clone()).collect();
         let mut devs = self.backend.list_physical_devices();
@@ -132,8 +125,6 @@ impl EngineCore {
         let new_ids: Vec<String> = devs.iter().map(|d| d.id.clone()).collect();
         let changed = old_ids != new_ids;
 
-        // Auto-switch from simulated pad to a newly connected physical controller,
-        // or fall back cleanly if the selected physical controller disconnected.
         let currently_sim = self
             .devices
             .iter()
@@ -165,7 +156,7 @@ impl EngineCore {
         self.last_error = None;
         if !enabled {
             self.backend.stop_virtual_output();
-            self.remapper.reset();
+            self.last_output = VirtualOutputFrame::default();
             self.remap_enabled = false;
             return;
         }
@@ -189,14 +180,11 @@ impl EngineCore {
         };
 
         if let Err(e) = self.backend.start_virtual_output(profile.target, hide_id) {
-            // Still allow live remap preview in UI even when OS virtual driver isn't installed yet!
-            warn!("Virtual output driver unavailable (running in preview/software mode): {e}");
-            self.last_error = Some(format!(
-                "Preview mode active (virtual driver notice: {e})"
-            ));
+            warn!("Virtual output driver unavailable (preview mode): {e}");
+            self.last_error = Some(format!("Preview mode active (virtual driver notice: {e})"));
         }
 
-        self.remapper.reset();
+        self.last_output = VirtualOutputFrame::default();
         self.remap_enabled = true;
     }
 
@@ -219,44 +207,9 @@ impl EngineCore {
             ClientCommand::SelectProfile { profile_id } => {
                 if self.profiles.iter().any(|p| p.id == profile_id) {
                     self.active_profile_id = profile_id;
-                    self.remapper.reset();
                     if self.remap_enabled {
                         self.set_remap_enabled(true);
                     }
-                }
-                self.snapshot_event()
-            }
-            ClientCommand::SaveProfile { profile } => {
-                if let Err(e) = self.store.save(&profile) {
-                    return ServerEvent::Error {
-                        message: format!("Failed to save profile: {e}"),
-                    };
-                }
-                if let Some(existing) = self.profiles.iter_mut().find(|p| p.id == profile.id) {
-                    *existing = profile.clone();
-                } else {
-                    self.profiles.push(profile.clone());
-                }
-                self.profiles.sort_by(|a, b| a.name.cmp(&b.name));
-                if self.active_profile_id == profile.id && self.remap_enabled {
-                    self.set_remap_enabled(true);
-                }
-                self.snapshot_event()
-            }
-            ClientCommand::DeleteProfile { profile_id } => {
-                if self.profiles.len() <= 1 {
-                    return ServerEvent::Error {
-                        message: "Cannot delete the last remaining profile.".into(),
-                    };
-                }
-                if let Err(e) = self.store.delete(&profile_id) {
-                    return ServerEvent::Error {
-                        message: format!("Failed to delete profile: {e}"),
-                    };
-                }
-                self.profiles.retain(|p| p.id != profile_id);
-                if self.active_profile_id == profile_id {
-                    self.active_profile_id = self.profiles[0].id.clone();
                 }
                 self.snapshot_event()
             }
@@ -275,7 +228,9 @@ impl EngineCore {
         }
     }
 
-    fn tick(&mut self, dt_ms: u32) -> ServerEvent {
+    /// Polls the active controller, emits virtual output ONLY when changed (or mouse moving),
+    /// and returns `(telemetry_event, state_changed)`.
+    fn tick(&mut self) -> (ServerEvent, bool) {
         let is_sim = self
             .devices
             .iter()
@@ -291,59 +246,64 @@ impl EngineCore {
                 .unwrap_or_default()
         };
 
-        let output = if let Some(profile) = self.active_profile().cloned() {
-            let frame = self.remapper.tick(&profile, &input, dt_ms);
-            if self.remap_enabled {
-                if let Err(e) = self.backend.emit_output(&frame) {
-                    warn!("Virtual output emit warning: {e}");
-                }
-            }
-            frame
+        let output = if let Some(profile) = self.active_profile() {
+            remap_frame(profile, &input)
         } else {
             VirtualOutputFrame::default()
         };
 
+        let input_changed = input != self.last_input;
+        let output_changed = output != self.last_output;
+        let mouse_moving = output.mouse_delta_x.abs() > 0.01
+            || output.mouse_delta_y.abs() > 0.01
+            || output.mouse_scroll_y != 0;
+
+        // Avoid redundant kernel driver calls when the controller is idle
+        if self.remap_enabled && (output_changed || mouse_moving) {
+            if let Err(e) = self.backend.emit_output(&output) {
+                warn!("Virtual output emit warning: {e}");
+            }
+        }
+
         self.last_input = input.clone();
         self.last_output = output.clone();
 
-        ServerEvent::Telemetry {
+        let event = ServerEvent::Telemetry {
             device_id: self.selected_device_id.clone(),
             remap_enabled: self.remap_enabled,
             input,
             output,
-        }
+        };
+        (event, input_changed || output_changed)
     }
 }
 
-/// Run the OpenWASD WebSocket IPC server + 125 Hz polling & remapping loop.
+/// Run the OpenWASD WebSocket IPC server + 125 Hz polling loop.
 pub async fn run_server(port: u16, store: ProfileStore) -> Result<()> {
     let core = Arc::new(Mutex::new(EngineCore::new(store)?));
-    let (tx, _) = broadcast::channel::<String>(64);
+    let (tx, _) = broadcast::channel::<String>(32);
 
-    // 125 Hz polling & remapping loop; pushes telemetry at ~30 Hz (or immediately on change)
+    // 125 Hz polling loop; emits virtual output & UI telemetry only on input/output changes
     let loop_core = Arc::clone(&core);
     let loop_tx = tx.clone();
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_millis(8));
-        let mut last_tick = Instant::now();
         let mut frame_counter: u32 = 0;
 
         loop {
             interval.tick().await;
-            let now = Instant::now();
-            let dt_ms = now.duration_since(last_tick).as_millis().clamp(1, 100) as u32;
-            last_tick = now;
             frame_counter = frame_counter.wrapping_add(1);
 
-            let (telemetry_ev, hotplug_snapshot) = {
+            let (telemetry_ev, changed, hotplug_snapshot) = {
                 let mut guard = loop_core.lock().expect("engine mutex poisoned");
-                // Automatically detect plugged-in USB or connected Bluetooth controllers every ~1.5s
+                // Automatically detect plugged-in USB or paired Bluetooth controllers every ~1.5s
                 let snapshot = if frame_counter % 187 == 0 && guard.rescan_devices() {
                     Some(guard.snapshot_event())
                 } else {
                     None
                 };
-                (guard.tick(dt_ms), snapshot)
+                let (ev, ch) = guard.tick();
+                (ev, ch, snapshot)
             };
 
             if let Some(snap) = hotplug_snapshot {
@@ -354,8 +314,9 @@ pub async fn run_server(port: u16, store: ProfileStore) -> Result<()> {
                 }
             }
 
-            // Broadcast telemetry at ~31 Hz to keep UI silky smooth without flooding JSON
-            if frame_counter % 4 == 0 && loop_tx.receiver_count() > 0 {
+            // Stream telemetry immediately on state change (capped cleanly) or 1 Hz idle heartbeat
+            let should_send = changed || frame_counter % 125 == 0;
+            if should_send && loop_tx.receiver_count() > 0 {
                 if let Ok(json) = serde_json::to_string(&telemetry_ev) {
                     let _ = loop_tx.send(json);
                 }
@@ -403,7 +364,6 @@ async fn handle_client(
     let (mut ws_write, mut ws_read) = ws_stream.split();
     let mut rx = btx.subscribe();
 
-    // Send initial full snapshot on connect
     let initial_json = {
         let guard = core.lock().expect("engine mutex poisoned");
         serde_json::to_string(&guard.snapshot_event()).ok()

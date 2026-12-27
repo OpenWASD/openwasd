@@ -3,7 +3,7 @@ use openwasd_engine::ipc::{run_server, DEFAULT_IPC_PORT};
 use openwasd_engine::storage::ProfileStore;
 use tracing_subscriber::EnvFilter;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(

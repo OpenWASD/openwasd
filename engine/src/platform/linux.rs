@@ -324,16 +324,11 @@ impl PlatformBackend for LinuxBackend {
 
         if matches!(
             target,
-            VirtualTargetType::Xbox360
-                | VirtualTargetType::DualShock4
-                | VirtualTargetType::HybridXboxKbMouse
+            VirtualTargetType::Xbox360 | VirtualTargetType::DualShock4
         ) {
             self.virtual_gamepad = Some(Self::spawn_virtual_gamepad(target)?);
         }
-        if matches!(
-            target,
-            VirtualTargetType::KeyboardMouse | VirtualTargetType::HybridXboxKbMouse
-        ) {
+        if matches!(target, VirtualTargetType::KeyboardMouse) {
             self.virtual_kb_mouse = Some(Self::spawn_virtual_kb_mouse()?);
         }
         Ok(())
@@ -466,8 +461,6 @@ fn evdev_key_to_logical(k: Key) -> Option<LogicalButton> {
         Key::BTN_DPAD_RIGHT => DpadRight,
         Key::BTN_TRIGGER_HAPPY1 => Assistant, // Stadia Assistant on Linux hid-google-stadiaff
         Key::BTN_TRIGGER_HAPPY2 => Capture,   // Stadia Capture on Linux
-        Key::BTN_TRIGGER_HAPPY3 => Paddle1,
-        Key::BTN_TRIGGER_HAPPY4 => Paddle2,
         _ => return None,
     })
 }
