@@ -8,10 +8,6 @@
 /app/.packages
 /app/pubspec.lock
 
-# Website (Vite + React + TypeScript)
-/website/node_modules/
-/website/dist/
-
 # OS / IDE files
 .DS_Store
 Thumbs.db
