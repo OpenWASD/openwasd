@@ -542,7 +542,21 @@ impl PlatformBackend for WindowsBackend {
         }
         self.prev_keys.clear();
         self.prev_mouse_buttons.clear();
-        self.virtual_pad = ActiveVirtualPad::None;
+
+        // Neutralize axes/buttons and explicitly unplug the ViGEmBus target so Windows
+        // immediately sees the virtual Xbox 360 controller disconnect.
+        if let ActiveVirtualPad::Xbox360(mut x360) =
+            std::mem::replace(&mut self.virtual_pad, ActiveVirtualPad::None)
+        {
+            let _ = x360.update(&XGamepad::default());
+            let _ = x360.unplug();
+            info!("Unplugged Virtual Xbox 360 controller via ViGEmBus");
+        }
+
+        for open in self.open_hid.values_mut() {
+            open.last_state = ControllerInputState::default();
+        }
+        self.gilrs_states.clear();
     }
 }
 

@@ -23,6 +23,7 @@ class EngineClient extends ChangeNotifier {
 
   bool connected = false;
   bool remapEnabled = false;
+  bool _pendingStop = false;
   String? lastError;
 
   SystemHealthModel health = const SystemHealthModel(
@@ -206,19 +207,33 @@ class EngineClient extends ChangeNotifier {
             .toList();
         selectedDeviceId = decoded['selected_device_id'] as String? ?? selectedDeviceId;
         activeProfileId = decoded['active_profile_id'] as String? ?? activeProfileId;
-        remapEnabled = decoded['remap_enabled'] as bool? ?? false;
+        final serverRemap = decoded['remap_enabled'] as bool? ?? false;
+        if (_pendingStop && !serverRemap) {
+          _pendingStop = false;
+        }
+        remapEnabled = _pendingStop ? false : serverRemap;
         lastError = decoded['last_error'] as String?;
-        if (physicalDevices.isEmpty && !remapEnabled) {
-          inputState = const ControllerInputState();
+        if (!remapEnabled) {
+          if (!selectedDevice.isSimulated) {
+            inputState = const ControllerInputState();
+          }
           outputFrame = const VirtualOutputFrame();
         }
         notifyListeners();
       } else if (ev == 'telemetry') {
+        if (_pendingStop) {
+          return;
+        }
         remapEnabled = decoded['remap_enabled'] as bool? ?? remapEnabled;
-        inputState =
-            ControllerInputState.fromJson(Map<String, dynamic>.from(decoded['input'] as Map));
-        outputFrame =
-            VirtualOutputFrame.fromJson(Map<String, dynamic>.from(decoded['output'] as Map));
+        if (remapEnabled || selectedDevice.isSimulated) {
+          inputState =
+              ControllerInputState.fromJson(Map<String, dynamic>.from(decoded['input'] as Map));
+        } else {
+          inputState = const ControllerInputState();
+        }
+        outputFrame = remapEnabled
+            ? VirtualOutputFrame.fromJson(Map<String, dynamic>.from(decoded['output'] as Map))
+            : const VirtualOutputFrame();
         notifyListeners();
       } else if (ev == 'error') {
         lastError = decoded['message'] as String?;
@@ -249,6 +264,7 @@ class EngineClient extends ChangeNotifier {
 
   /// Selects a target controller profile and starts converting immediately.
   void convertToProfile(String profileId) {
+    _pendingStop = false;
     activeProfileId = profileId;
     remapEnabled = true;
     notifyListeners();
@@ -257,7 +273,14 @@ class EngineClient extends ChangeNotifier {
   }
 
   void setRemapEnabled(bool enabled) {
+    _pendingStop = !enabled && connected;
     remapEnabled = enabled;
+    if (!enabled) {
+      if (!selectedDevice.isSimulated) {
+        inputState = const ControllerInputState();
+      }
+      outputFrame = const VirtualOutputFrame();
+    }
     notifyListeners();
     _send({'cmd': 'set_remap_enabled', 'enabled': enabled});
   }

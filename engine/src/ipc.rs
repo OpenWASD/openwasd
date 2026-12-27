@@ -173,6 +173,7 @@ impl EngineCore {
         self.last_error = None;
         if !enabled {
             self.backend.stop_virtual_output();
+            self.last_input = ControllerInputState::default();
             self.last_output = VirtualOutputFrame::default();
             self.remap_enabled = false;
             return;
@@ -245,8 +246,8 @@ impl EngineCore {
         }
     }
 
-    /// Polls the active controller, emits virtual output ONLY when changed (or mouse moving),
-    /// and returns `(telemetry_event, state_changed, disconnected_now)`.
+    /// Polls the active controller, emits virtual output ONLY when converting and changed
+    /// (or mouse moving), and returns `(telemetry_event, state_changed, disconnected_now)`.
     fn tick(&mut self) -> (ServerEvent, bool, bool) {
         let is_sim = self
             .devices
@@ -256,7 +257,7 @@ impl EngineCore {
             .unwrap_or(true);
 
         let mut disconnected_now = false;
-        let input = if is_sim {
+        let polled_input = if is_sim {
             self.simulated_input.clone()
         } else {
             match self.backend.poll_device(&self.selected_device_id) {
@@ -274,6 +275,14 @@ impl EngineCore {
                     ControllerInputState::default()
                 }
             }
+        };
+
+        // When stopped, drain physical HID queues above (so disconnects are still caught),
+        // but report neutral input to the UI so the controller icon & monitor stay idle.
+        let input = if self.remap_enabled || is_sim {
+            polled_input
+        } else {
+            ControllerInputState::default()
         };
 
         let output = if !disconnected_now && self.remap_enabled {
@@ -588,6 +597,55 @@ mod tests {
         assert!(!core.remap_enabled);
         assert!(stop_calls.load(Ordering::SeqCst) >= 1);
         assert!(!core.last_input.is_pressed(LogicalButton::South));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stopping_conversion_clears_input_and_output_telemetry() {
+        let dir = std::env::temp_dir().join("openwasd_test_stop_clears_telemetry");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = ProfileStore::open_dir(dir.clone()).unwrap();
+
+        let connected = Arc::new(AtomicBool::new(true));
+        let poll_present = Arc::new(AtomicBool::new(true));
+        let stop_calls = Arc::new(AtomicUsize::new(0));
+
+        let backend = Box::new(MockBackend {
+            connected: Arc::clone(&connected),
+            poll_present: Arc::clone(&poll_present),
+            stop_calls: Arc::clone(&stop_calls),
+        });
+
+        let mut core = EngineCore::with_backend(backend, store).unwrap();
+        core.set_remap_enabled(true);
+        let _ = core.tick();
+        assert!(core.last_input.is_pressed(LogicalButton::South));
+        assert!(core.last_output.gamepad_buttons.contains(&LogicalButton::South));
+
+        // Clicking Stop must unplug virtual output and suppress active physical input telemetry
+        core.set_remap_enabled(false);
+        assert!(!core.remap_enabled);
+        assert!(stop_calls.load(Ordering::SeqCst) >= 1);
+        assert!(core.last_input.buttons.is_empty());
+        assert!(core.last_output.gamepad_buttons.is_empty());
+
+        // Subsequent ticks while stopped keep controller outline and virtual output idle
+        let (ev, _changed, disconnected_now) = core.tick();
+        assert!(!disconnected_now);
+        match ev {
+            ServerEvent::Telemetry {
+                remap_enabled,
+                input,
+                output,
+                ..
+            } => {
+                assert!(!remap_enabled);
+                assert!(input.buttons.is_empty());
+                assert!(output.gamepad_buttons.is_empty());
+            }
+            _ => panic!("expected telemetry event"),
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }
