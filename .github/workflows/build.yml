@@ -45,10 +45,21 @@ jobs:
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
-      - name: Verify Windows Desktop Build
+      - name: Verify Windows Desktop Build & Installer
         if: matrix.os == 'windows-latest'
-        working-directory: app
-        run: flutter build windows --release
+        shell: pwsh
+        run: |
+          Push-Location app
+          flutter build windows --release
+          Pop-Location
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "scripts\openwasd-installer.iss"
+          if (-not (Test-Path "OpenWASD-Setup-x64.exe")) {
+            throw "Failed to compile OpenWASD-Setup-x64.exe"
+          }
 
   # Full 3-OS release bundles on main merges and manual runs (single pass per OS, cached)
   build-bundles:
@@ -61,7 +72,9 @@ jobs:
         include:
           - os: windows-latest
             platform: windows
-            artifact_path: app/build/windows/x64/runner/Release
+            artifact_path: |
+              OpenWASD-Setup-x64.exe
+              app/build/windows/x64/runner/Release
           - os: ubuntu-latest
             platform: linux
             artifact_path: app/build/linux/x64/release/bundle
@@ -95,11 +108,19 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter test
           flutter build ${{ matrix.platform }} --release
-      - name: Bundle Windows Release
+      - name: Bundle Windows Release & Build Installer
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
           Copy-Item engine/target/release/openwasd-engine.exe app/build/windows/x64/runner/Release/openwasd-engine.exe
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "scripts\openwasd-installer.iss"
+          if (-not (Test-Path "OpenWASD-Setup-x64.exe")) {
+            throw "Failed to compile OpenWASD-Setup-x64.exe"
+          }
       - name: Bundle Linux Release
         if: matrix.platform == 'linux'
         run: |

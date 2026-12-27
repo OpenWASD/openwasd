@@ -69,14 +69,10 @@ openwasd/
 
 ## Windows Quick Start (Google Stadia & Any Controller)
 
-### 1. One-Time Free Virtual Driver Setup
-To let Windows games (Steam, Xbox PC, Epic, emulators) detect the virtual Xbox 360 controller:
-
-1. **Install ViGEmBus** (free, open-source signed virtual controller driver):
-   - Download and run the latest release from [nefarius/ViGEmBus Releases](https://github.com/nefarius/ViGEmBus/releases/latest) (or run `.\scripts\install-vigem.ps1`).
-2. **Optional — Install HidHide** (prevents "double input" in games that read both raw HID and XInput simultaneously):
-   - Download from [nefarius/HidHide Releases](https://github.com/nefarius/HidHide/releases/latest).
-   - Add `openwasd-engine.exe` under **Applications**, check your physical controller under **Devices**, and enable device hiding.
+### 1. Recommended — Windows Executable Installer (`OpenWASD-Setup-x64.exe`)
+Download **`OpenWASD-Setup-x64.exe`** from [GitHub Releases](https://github.com/OpenWASD/openwasd/releases) (or [GitHub Actions](https://github.com/OpenWASD/openwasd/actions)) and run it:
+- Automatically detects which Windows dependencies are missing on your PC.
+- Prompts you to download and install **ViGEmBus (`v1.22.0`)**, optional **HidHide (`v1.5.230`)** (to prevent double input), and **Microsoft Visual C++ x64 Runtime** directly from their official releases before installing **OpenWASD** itself.
 
 ### 2. Local Development in VS Code
 Prerequisites: [VS Code](https://code.visualstudio.com/), [Rust (`rustup`)](https://rustup.rs/), [Flutter SDK](https://docs.flutter.dev/get-started/install/windows/desktop), and the headless **Microsoft C++ Build Tools** (Desktop development with C++ workload — no Visual Studio IDE required).
@@ -95,11 +91,12 @@ flutter pub get
 flutter run -d windows
 ```
 
-### 3. Build a Standalone Release Bundle
+### 3. Build the Windows Installer Locally
+Install [Inno Setup 6](https://jrsoftware.org/isinfo.php) once (`winget install JRSoftware.InnoSetup`), then run:
 ```powershell
 .\scripts\build-windows.ps1
-.\app\build\windows\x64\runner\Release\openwasd_app.exe
 ```
+This builds the Rust engine + Flutter Windows release and outputs **`OpenWASD-Setup-x64.exe`** in the repository root.
 
 ---
 

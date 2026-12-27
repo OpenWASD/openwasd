@@ -1,3 +1,7 @@
+param(
+    [switch]$SkipInstaller
+)
+
 $ErrorActionPreference = "Stop"
 
 Write-Host "=== Building OpenWASD for Windows ===" -ForegroundColor Cyan
@@ -19,9 +23,33 @@ $EngineExe  = "$PSScriptRoot\..\engine\target\release\openwasd-engine.exe"
 Copy-Item -Force $EngineExe "$ReleaseDir\openwasd-engine.exe"
 
 Write-Host ""
-Write-Host "Build complete! Portable Windows bundle is ready at:" -ForegroundColor Green
+Write-Host "Portable Windows bundle ready at:" -ForegroundColor Green
 Write-Host "  $ReleaseDir" -ForegroundColor Yellow
-Write-Host ""
-Write-Host "Reminder for Virtual Xbox 360 / DualShock 4 emulation on Windows:" -ForegroundColor Cyan
-Write-Host "  1. Install ViGEmBus (free, open-source): https://github.com/nefarius/ViGEmBus/releases/latest"
-Write-Host "  2. (Recommended) Install HidHide to prevent double input: https://github.com/nefarius/HidHide/releases/latest"
+
+# 4. Build standalone Windows installer (OpenWASD-Setup-x64.exe) if Inno Setup 6 is installed
+if (-not $SkipInstaller) {
+    $isccCandidates = @(
+        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+        "C:\Program Files\Inno Setup 6\ISCC.exe",
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+    if ($iscc) {
+        Write-Host ""
+        Write-Host "=== Compiling Windows Installer (OpenWASD-Setup-x64.exe) ===" -ForegroundColor Cyan
+        & $iscc "$PSScriptRoot\openwasd-installer.iss"
+        if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
+        }
+        $SetupExe = Resolve-Path "$PSScriptRoot\..\OpenWASD-Setup-x64.exe"
+        Write-Host ""
+        Write-Host "Windows executable installer ready at:" -ForegroundColor Green
+        Write-Host "  $SetupExe" -ForegroundColor Yellow
+    } else {
+        Write-Host ""
+        Write-Host "Inno Setup 6 not found — skipped OpenWASD-Setup-x64.exe." -ForegroundColor Yellow
+        Write-Host "Install Inno Setup 6 to build the .exe installer locally:" -ForegroundColor Cyan
+        Write-Host "  winget install JRSoftware.InnoSetup"
+    }
+}
