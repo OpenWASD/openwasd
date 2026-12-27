@@ -908,7 +908,7 @@ export const PLATFORM_GUIDES: readonly PlatformGuide[] = [
     ],
     commands: [
       { text: '# Clone OpenWASD', kind: 'comment' },
-      { text: 'git clone https://github.com/pauliedunne/openwasd.git' },
+      { text: 'git clone https://github.com/OpenWASD/openwasd.git' },
       { text: 'cd openwasd' },
       { text: '' },
       {
@@ -981,7 +981,7 @@ export const PLATFORM_GUIDES: readonly PlatformGuide[] = [
     ],
     commands: [
       { text: '# Build Rust engine + macOS .app bundle', kind: 'comment' },
-      { text: 'git clone https://github.com/pauliedunne/openwasd.git' },
+      { text: 'git clone https://github.com/OpenWASD/openwasd.git' },
       { text: 'cd openwasd' },
       { text: './scripts/build-macos.sh', kind: 'accent' },
       { text: '' },

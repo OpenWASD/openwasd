@@ -53,7 +53,7 @@ export function Header() {
 
         <div className="header-actions">
           <a
-            href="https://github.com/pauliedunne/openwasd"
+            href="https://github.com/OpenWASD/openwasd"
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn--secondary btn--sm"
@@ -104,7 +104,7 @@ export function Header() {
             Get OpenWASD Free
           </a>
           <a
-            href="https://github.com/pauliedunne/openwasd"
+            href="https://github.com/OpenWASD/openwasd"
             target="_blank"
             rel="noopener noreferrer"
             className="btn btn--secondary"

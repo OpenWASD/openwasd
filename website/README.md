@@ -21,7 +21,7 @@ npm run preview
 
 ## Deploy to Cloudflare Workers (Workers Builds)
 
-1. Connect the `pauliedunne/openwasd` GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Workers → Connect to Git**.
+1. Connect the `OpenWASD/openwasd` GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Workers → Connect to Git**.
 2. Configure **Build settings**:
    - **Root directory:** `/website`
    - **Build command:** `npm run build`

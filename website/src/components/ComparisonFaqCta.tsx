@@ -131,7 +131,7 @@ export function ComparisonFaqCta() {
             </div>
             <div className="cta-actions">
               <a
-                href="https://github.com/pauliedunne/openwasd/actions"
+                href="https://github.com/OpenWASD/openwasd/actions"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn--primary"
@@ -140,7 +140,7 @@ export function ComparisonFaqCta() {
                 Download CI Builds
               </a>
               <a
-                href="https://github.com/pauliedunne/openwasd"
+                href="https://github.com/OpenWASD/openwasd"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn--secondary"
@@ -161,28 +161,28 @@ export function ComparisonFaqCta() {
           </div>
           <div className="footer-links">
             <a
-              href="https://github.com/pauliedunne/openwasd"
+              href="https://github.com/OpenWASD/openwasd"
               target="_blank"
               rel="noopener noreferrer"
             >
               Repository
             </a>
             <a
-              href="https://github.com/pauliedunne/openwasd/blob/main/README.md"
+              href="https://github.com/OpenWASD/openwasd/blob/main/README.md"
               target="_blank"
               rel="noopener noreferrer"
             >
               Documentation
             </a>
             <a
-              href="https://github.com/pauliedunne/openwasd/actions"
+              href="https://github.com/OpenWASD/openwasd/actions"
               target="_blank"
               rel="noopener noreferrer"
             >
               CI Builds
             </a>
             <a
-              href="https://github.com/pauliedunne/openwasd/blob/main/LICENSE"
+              href="https://github.com/OpenWASD/openwasd/blob/main/LICENSE"
               target="_blank"
               rel="noopener noreferrer"
             >
