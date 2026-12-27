@@ -113,19 +113,26 @@ class EngineClient extends ChangeNotifier {
     await _tryConnect();
     if (!connected) {
       await _trySpawnEngine();
-      await Future<void>.delayed(const Duration(milliseconds: 450));
-      await _tryConnect();
+      // Give Windows Defender / cold start a brief window before falling back to the reconnect timer
+      for (var attempt = 0; attempt < 4 && !connected && !_disposed; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await _tryConnect();
+      }
     }
     _reconnectTimer?.cancel();
-    _reconnectTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _reconnectTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       if (!connected && !_disposed) {
-        unawaited(_tryConnect());
+        if (_engineProcess == null) {
+          await _trySpawnEngine();
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+        await _tryConnect();
       }
     });
   }
 
   Future<void> _trySpawnEngine() async {
-    if (kIsWeb) return;
+    if (kIsWeb || _engineProcess != null) return;
     final binName = Platform.isWindows ? 'openwasd-engine.exe' : 'openwasd-engine';
     final sep = Platform.pathSeparator;
     final exeDir = File(Platform.resolvedExecutable).parent.path;
@@ -139,7 +146,16 @@ class EngineClient extends ChangeNotifier {
     for (final path in candidates) {
       if (File(path).existsSync()) {
         try {
-          _engineProcess = await Process.start(path, ['--port', '$port']);
+          final proc = await Process.start(path, ['--port', '$port']);
+          _engineProcess = proc;
+          // Drain stdout/stderr so Windows' 4 KB pipe buffer never fills up and freezes the engine
+          unawaited(proc.stdout.drain<void>());
+          unawaited(proc.stderr.drain<void>());
+          unawaited(proc.exitCode.then((_) {
+            if (_engineProcess == proc) {
+              _engineProcess = null;
+            }
+          }));
           return;
         } catch (_) {}
       }
@@ -192,6 +208,10 @@ class EngineClient extends ChangeNotifier {
         activeProfileId = decoded['active_profile_id'] as String? ?? activeProfileId;
         remapEnabled = decoded['remap_enabled'] as bool? ?? false;
         lastError = decoded['last_error'] as String?;
+        if (physicalDevices.isEmpty && !remapEnabled) {
+          inputState = const ControllerInputState();
+          outputFrame = const VirtualOutputFrame();
+        }
         notifyListeners();
       } else if (ev == 'telemetry') {
         remapEnabled = decoded['remap_enabled'] as bool? ?? remapEnabled;
@@ -268,13 +288,22 @@ class EngineClient extends ChangeNotifier {
     _send({'cmd': 'reset_simulated_input'});
   }
 
-  @override
-  void dispose() {
-    _disposed = true;
+  /// Cleanly halts virtual controller output and stops the bundled engine before window close.
+  void shutdownEngine() {
+    if (remapEnabled) {
+      setRemapEnabled(false);
+    }
     _reconnectTimer?.cancel();
     _sub?.cancel();
     _channel?.sink.close();
     _engineProcess?.kill();
+    _engineProcess = null;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    shutdownEngine();
     super.dispose();
   }
 }

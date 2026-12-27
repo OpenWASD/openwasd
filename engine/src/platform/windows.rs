@@ -139,6 +139,8 @@ impl PlatformBackend for WindowsBackend {
         let mut devices = Vec::new();
         let mut seen_hid_vid_pid = BTreeSet::new();
         let mut seen_paths = BTreeSet::new();
+        let mut active_hid_ids = BTreeSet::new();
+        let mut active_gilrs_ids = BTreeSet::new();
         let has_virtual_x360 = matches!(self.virtual_pad, ActiveVirtualPad::Xbox360(_));
 
         if let Some(api) = self.hid_api.as_mut() {
@@ -182,6 +184,33 @@ impl PlatformBackend for WindowsBackend {
                 let name = friendly_name(vid, pid, info.product_string());
                 let id = format!("hid:{}", path);
 
+                // Proactively open newly detected HID devices so powered-off Windows Bluetooth LE
+                // ghost entries (which still appear in SetupDi briefly but fail CreateFile) are filtered out.
+                if !self.open_hid.contains_key(&id) {
+                    match info.open_device(api) {
+                        Ok(dev) => {
+                            let _ = dev.set_blocking_mode(false);
+                            info!(
+                                "Opened HID controller {:04X}:{:04X} ({:?}) via {:?} at {}",
+                                vid, pid, kind, connection, path
+                            );
+                            self.open_hid.insert(
+                                id.clone(),
+                                OpenHidController {
+                                    device: dev,
+                                    kind,
+                                    last_state: ControllerInputState::default(),
+                                },
+                            );
+                        }
+                        Err(e) => {
+                            warn!("Skipping unreachable HID device {:04X}:{:04X} ({path}): {e}", vid, pid);
+                            continue;
+                        }
+                    }
+                }
+
+                active_hid_ids.insert(id.clone());
                 seen_hid_vid_pid.insert((vid, pid));
                 devices.push(DeviceInfo {
                     id,
@@ -196,6 +225,9 @@ impl PlatformBackend for WindowsBackend {
                 });
             }
         }
+
+        // Drop any stale HID handles whose device disappeared from Windows PnP
+        self.open_hid.retain(|id, _| active_hid_ids.contains(id));
 
         // Also include controllers exposed via XInput / WGI / DirectInput through gilrs
         if let Some(gilrs) = self.gilrs.as_mut() {
@@ -217,8 +249,10 @@ impl PlatformBackend for WindowsBackend {
                     continue;
                 }
                 let kind = identify_controller(vid, pid, Some(gp.name()));
+                let id = format!("gilrs:{}", usize::from(gid));
+                active_gilrs_ids.insert(id.clone());
                 devices.push(DeviceInfo {
-                    id: format!("gilrs:{}", usize::from(gid)),
+                    id,
                     name: friendly_name(vid, pid, Some(gp.name())),
                     vendor_id: vid,
                     product_id: pid,
@@ -231,13 +265,18 @@ impl PlatformBackend for WindowsBackend {
             }
         }
 
+        self.gilrs_states
+            .retain(|id, _| active_gilrs_ids.contains(id));
+
         devices
     }
 
     fn poll_device(&mut self, device_id: &str) -> Option<ControllerInputState> {
         if let Some(path) = device_id.strip_prefix("hid:") {
             if !self.open_hid.contains_key(device_id) {
-                if let Some(api) = self.hid_api.as_ref() {
+                if let Some(api) = self.hid_api.as_mut() {
+                    let _ = api.refresh_devices();
+                    let api: &HidApi = api;
                     if let Some(dev_info) = api
                         .device_list()
                         .find(|d| d.path().to_string_lossy() == path)
@@ -268,8 +307,11 @@ impl PlatformBackend for WindowsBackend {
                             }
                             Err(e) => {
                                 warn!("Failed to open HID controller {path}: {e}");
+                                return None;
                             }
                         }
+                    } else {
+                        return None;
                     }
                 }
             }
@@ -318,6 +360,10 @@ impl PlatformBackend for WindowsBackend {
                 while let Some(_ev) = gilrs.next_event() {}
                 for (gid, gp) in gilrs.gamepads() {
                     if usize::from(gid) == target_idx {
+                        if !gp.is_connected() {
+                            self.gilrs_states.remove(device_id);
+                            return None;
+                        }
                         let mut st = ControllerInputState::default();
                         let map = [
                             (Button::South, LogicalButton::South),
@@ -358,7 +404,8 @@ impl PlatformBackend for WindowsBackend {
                     }
                 }
             }
-            return self.gilrs_states.get(device_id).cloned();
+            self.gilrs_states.remove(device_id);
+            return None;
         }
 
         None
