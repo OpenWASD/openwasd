@@ -1,6 +1,6 @@
 # OpenWASD Website (React + TypeScript + Vite)
 
-Marketing and interactive showcase site for **OpenWASD**, configured for static deployment on **Cloudflare Pages**.
+Marketing and interactive showcase site for **OpenWASD**, configured for static deployment on **Cloudflare Workers (Static Assets)** or **Cloudflare Pages**.
 
 ## Local Development
 
@@ -14,18 +14,18 @@ npm run dev
 
 ```bash
 npm run lint
+npm run typecheck
 npm run build
 npm run preview
 ```
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare Workers (Workers Builds)
 
-1. Connect the `pauliedunne/openwasd` GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
-2. Use these build settings:
-   - **Framework preset:** `Vite`
-   - **Root directory (advanced):** `website`
+1. Connect the `pauliedunne/openwasd` GitHub repository in **Cloudflare Dashboard → Workers & Pages → Create → Workers → Connect to Git**.
+2. Configure **Build settings**:
+   - **Root directory:** `/website`
    - **Build command:** `npm run build`
-   - **Build output directory:** `dist`
-   - **Environment variable (optional):** `NODE_VERSION` = `22`
+   - **Deploy command:** `npx wrangler deploy`
+   - **Build watch paths → Include paths:** `website/**` *(leave Exclude paths empty)*
 
-`public/_headers` (security headers + 1-year immutable caching for Vite's hashed `/assets/*`) and `public/_redirects` (SPA fallback) are bundled automatically into `dist/`.
+`wrangler.jsonc` configures Cloudflare Workers Static Assets (`./dist` with SPA fallback), and `public/_headers` / `public/_redirects` are automatically copied into `dist/`.
