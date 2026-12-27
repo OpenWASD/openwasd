@@ -244,7 +244,10 @@ class _HomeShellState extends State<HomeShell> {
               icon: Icons.close_rounded,
               tooltip: 'Close',
               isClose: true,
-              onTap: WindowControls.close,
+              onTap: () {
+                client.shutdownEngine();
+                WindowControls.close();
+              },
             ),
           ],
         ),

@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use anyhow::Result;
 use openwasd_engine::ipc::{run_server, DEFAULT_IPC_PORT};
 use openwasd_engine::storage::ProfileStore;

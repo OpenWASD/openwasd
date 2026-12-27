@@ -70,7 +70,10 @@ struct EngineCore {
 
 impl EngineCore {
     fn new(store: ProfileStore) -> Result<Self> {
-        let mut backend = create_platform_backend();
+        Self::with_backend(create_platform_backend(), store)
+    }
+
+    fn with_backend(mut backend: Box<dyn PlatformBackend>, store: ProfileStore) -> Result<Self> {
         let profiles = store.list()?;
         let active_profile_id = profiles
             .iter()
@@ -116,7 +119,8 @@ impl EngineCore {
         }
     }
 
-    /// Rescans physical USB/Bluetooth controllers; returns `true` if the detected set changed.
+    /// Rescans physical USB/Bluetooth controllers; returns `true` if the detected set changed
+    /// or if the active physical controller disconnected.
     fn rescan_devices(&mut self) -> bool {
         let old_ids: Vec<String> = self.devices.iter().map(|d| d.id.clone()).collect();
         let mut devs = self.backend.list_physical_devices();
@@ -132,6 +136,19 @@ impl EngineCore {
             .map(|d| d.is_simulated)
             .unwrap_or(true);
         let still_exists = devs.iter().any(|d| d.id == self.selected_device_id);
+        let active_disconnected = !currently_sim && !still_exists;
+
+        // If the active physical controller was unplugged/powered off, immediately stop converting
+        // and unplug the virtual ViGEmBus/uinput controller so it doesn't stay active.
+        if active_disconnected {
+            info!(
+                "Active physical controller disconnected ({}); stopping virtual output.",
+                self.selected_device_id
+            );
+            self.set_remap_enabled(false);
+            self.last_input = ControllerInputState::default();
+            self.last_output = VirtualOutputFrame::default();
+        }
 
         if !still_exists || (currently_sim && devs.iter().any(|d| !d.is_simulated)) {
             self.selected_device_id = devs[0].id.clone();
@@ -149,7 +166,7 @@ impl EngineCore {
         }
 
         self.devices = devs;
-        changed
+        changed || active_disconnected
     }
 
     fn set_remap_enabled(&mut self, enabled: bool) {
@@ -229,8 +246,8 @@ impl EngineCore {
     }
 
     /// Polls the active controller, emits virtual output ONLY when changed (or mouse moving),
-    /// and returns `(telemetry_event, state_changed)`.
-    fn tick(&mut self) -> (ServerEvent, bool) {
+    /// and returns `(telemetry_event, state_changed, disconnected_now)`.
+    fn tick(&mut self) -> (ServerEvent, bool, bool) {
         let is_sim = self
             .devices
             .iter()
@@ -238,16 +255,33 @@ impl EngineCore {
             .map(|d| d.is_simulated)
             .unwrap_or(true);
 
+        let mut disconnected_now = false;
         let input = if is_sim {
             self.simulated_input.clone()
         } else {
-            self.backend
-                .poll_device(&self.selected_device_id)
-                .unwrap_or_default()
+            match self.backend.poll_device(&self.selected_device_id) {
+                Some(st) => st,
+                None => {
+                    info!(
+                        "Active physical controller lost during poll ({}); stopping conversion.",
+                        self.selected_device_id
+                    );
+                    self.set_remap_enabled(false);
+                    self.last_input = ControllerInputState::default();
+                    self.last_output = VirtualOutputFrame::default();
+                    self.rescan_devices();
+                    disconnected_now = true;
+                    ControllerInputState::default()
+                }
+            }
         };
 
-        let output = if let Some(profile) = self.active_profile() {
-            remap_frame(profile, &input)
+        let output = if !disconnected_now && self.remap_enabled {
+            if let Some(profile) = self.active_profile() {
+                remap_frame(profile, &input)
+            } else {
+                VirtualOutputFrame::default()
+            }
         } else {
             VirtualOutputFrame::default()
         };
@@ -274,7 +308,7 @@ impl EngineCore {
             input,
             output,
         };
-        (event, input_changed || output_changed)
+        (event, input_changed || output_changed || disconnected_now, disconnected_now)
     }
 }
 
@@ -297,12 +331,15 @@ pub async fn run_server(port: u16, store: ProfileStore) -> Result<()> {
             let (telemetry_ev, changed, hotplug_snapshot) = {
                 let mut guard = loop_core.lock().expect("engine mutex poisoned");
                 // Automatically detect plugged-in USB or paired Bluetooth controllers every ~1.5s
-                let snapshot = if frame_counter % 187 == 0 && guard.rescan_devices() {
+                let mut snapshot = if frame_counter % 187 == 0 && guard.rescan_devices() {
                     Some(guard.snapshot_event())
                 } else {
                     None
                 };
-                let (ev, ch) = guard.tick();
+                let (ev, ch, disconnected_now) = guard.tick();
+                if disconnected_now {
+                    snapshot = Some(guard.snapshot_event());
+                }
                 (ev, ch, snapshot)
             };
 
@@ -411,5 +448,147 @@ async fn handle_client(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{ConnectionType, ControllerKind, LogicalButton, VirtualTargetType};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct MockBackend {
+        connected: Arc<AtomicBool>,
+        poll_present: Arc<AtomicBool>,
+        stop_calls: Arc<AtomicUsize>,
+    }
+
+    impl PlatformBackend for MockBackend {
+        fn system_health(&self) -> SystemHealth {
+            SystemHealth {
+                os: "windows".into(),
+                virtual_gamepad_available: true,
+                virtual_gamepad_driver: "MockViGEm".into(),
+                device_hiding_available: false,
+                device_hiding_driver: "None".into(),
+                keyboard_mouse_available: true,
+                warnings: vec![],
+                setup_steps: vec![],
+            }
+        }
+
+        fn list_physical_devices(&mut self) -> Vec<DeviceInfo> {
+            if !self.connected.load(Ordering::SeqCst) {
+                return vec![];
+            }
+            vec![DeviceInfo {
+                id: "hid:stadia-bt".into(),
+                name: "Google Stadia Controller".into(),
+                vendor_id: 0x18D1,
+                product_id: 0x9400,
+                kind: ControllerKind::GoogleStadia,
+                connection: ConnectionType::Bluetooth,
+                connected: true,
+                is_simulated: false,
+                battery_percent: None,
+            }]
+        }
+
+        fn poll_device(&mut self, device_id: &str) -> Option<ControllerInputState> {
+            if device_id == "hid:stadia-bt" && self.poll_present.load(Ordering::SeqCst) {
+                let mut st = ControllerInputState::default();
+                st.set_button(LogicalButton::South, true);
+                Some(st)
+            } else {
+                None
+            }
+        }
+
+        fn start_virtual_output(
+            &mut self,
+            _target: VirtualTargetType,
+            _hide_device_id: Option<&str>,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn emit_output(&mut self, _frame: &VirtualOutputFrame) -> Result<()> {
+            Ok(())
+        }
+
+        fn stop_virtual_output(&mut self) {
+            self.stop_calls.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn disconnecting_active_controller_stops_conversion_on_rescan() {
+        let dir = std::env::temp_dir().join("openwasd_test_disconnect_rescan");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = ProfileStore::open_dir(dir.clone()).unwrap();
+
+        let connected = Arc::new(AtomicBool::new(true));
+        let poll_present = Arc::new(AtomicBool::new(true));
+        let stop_calls = Arc::new(AtomicUsize::new(0));
+
+        let backend = Box::new(MockBackend {
+            connected: Arc::clone(&connected),
+            poll_present: Arc::clone(&poll_present),
+            stop_calls: Arc::clone(&stop_calls),
+        });
+
+        let mut core = EngineCore::with_backend(backend, store).unwrap();
+        assert_eq!(core.selected_device_id, "hid:stadia-bt");
+        core.set_remap_enabled(true);
+        assert!(core.remap_enabled);
+        let _ = core.tick();
+        assert!(core.last_input.is_pressed(LogicalButton::South));
+
+        // Simulate controller disconnecting before next rescan
+        connected.store(false, Ordering::SeqCst);
+        poll_present.store(false, Ordering::SeqCst);
+        assert!(core.rescan_devices());
+
+        assert!(!core.remap_enabled);
+        assert!(stop_calls.load(Ordering::SeqCst) >= 1);
+        assert!(!core.last_input.is_pressed(LogicalButton::South));
+        assert!(core.last_output.gamepad_buttons.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn disconnecting_active_controller_stops_conversion_on_poll_loss() {
+        let dir = std::env::temp_dir().join("openwasd_test_disconnect_poll");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = ProfileStore::open_dir(dir.clone()).unwrap();
+
+        let connected = Arc::new(AtomicBool::new(true));
+        let poll_present = Arc::new(AtomicBool::new(true));
+        let stop_calls = Arc::new(AtomicUsize::new(0));
+
+        let backend = Box::new(MockBackend {
+            connected: Arc::clone(&connected),
+            poll_present: Arc::clone(&poll_present),
+            stop_calls: Arc::clone(&stop_calls),
+        });
+
+        let mut core = EngineCore::with_backend(backend, store).unwrap();
+        core.set_remap_enabled(true);
+        let _ = core.tick();
+        assert!(core.remap_enabled);
+
+        // Simulate HID read error returning None immediately during poll
+        connected.store(false, Ordering::SeqCst);
+        poll_present.store(false, Ordering::SeqCst);
+        let (_ev, changed, disconnected_now) = core.tick();
+
+        assert!(disconnected_now);
+        assert!(changed);
+        assert!(!core.remap_enabled);
+        assert!(stop_calls.load(Ordering::SeqCst) >= 1);
+        assert!(!core.last_input.is_pressed(LogicalButton::South));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
