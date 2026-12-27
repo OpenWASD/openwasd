@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../models/openwasd_models.dart';
 import '../services/engine_client.dart';
 import '../theme/app_theme.dart';
+import '../widgets/controller_outline.dart';
 
-/// Streamlined, focused single-screen controller converter:
-/// 1. Detect connected Bluetooth & USB controllers automatically
-/// 2. Choose the target controller profile (e.g., Xbox 360 for Steam & Xbox PC)
-/// 3. Start converting + verify live physical input & virtual output in real time
+/// Clean square-tile controller converter layout:
+/// - Top bar with Engine status, Scan, and Global Stop button
+/// - Horizontal conversion row: [Detected Input Device (auto-dropdown on 2+)] -> [Xbox 360] [DualShock] [Switch] [More v]
+/// - Center connected controller outline with live button & stick highlights
+/// - Bottom Live Input & Output Monitor + compact driver status bar
 class HomeShell extends StatefulWidget {
   final EngineClient client;
 
@@ -18,7 +20,13 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  bool _showTestPad = false;
+  bool _useVirtualTestPad = false;
+
+  static const _primaryProfileIds = {
+    'preset-xbox360',
+    'preset-universal-ds4',
+    'preset-switch',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -27,7 +35,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) {
         final client = widget.client;
         final physical = client.physicalDevices;
-        final activeProfile = client.activeProfile;
+        final activeDevice = _resolveVisibleDevice(client, physical);
 
         return Scaffold(
           body: Column(
@@ -37,10 +45,10 @@ class _HomeShellState extends State<HomeShell> {
                 Container(
                   width: double.infinity,
                   color: AppColors.amber.withValues(alpha: 0.14),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
                   child: Row(
                     children: [
-                      const Icon(Icons.info_outline, size: 16, color: AppColors.amber),
+                      const Icon(Icons.info_outline, size: 15, color: AppColors.amber),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -53,40 +61,30 @@ class _HomeShellState extends State<HomeShell> {
                 ),
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
                   child: Center(
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1080),
+                      constraints: const BoxConstraints(maxWidth: 1020),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final wide = constraints.maxWidth >= 780;
-                              final controllersCard = _detectedControllersCard(client, physical);
-                              final targetCard = _targetProfileCard(client, activeProfile);
-                              if (wide) {
-                                return Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(flex: 5, child: controllersCard),
-                                    const SizedBox(width: 16),
-                                    Expanded(flex: 5, child: targetCard),
-                                  ],
-                                );
-                              }
-                              return Column(
-                                children: [
-                                  controllersCard,
-                                  const SizedBox(height: 16),
-                                  targetCard,
-                                ],
-                              );
+                          _conversionBoxRow(client, physical, activeDevice),
+                          const SizedBox(height: 18),
+                          ControllerOutlineView(
+                            device: activeDevice,
+                            input: client.inputState,
+                            isConverting: client.remapEnabled,
+                            interactiveTestMode: _useVirtualTestPad && (activeDevice?.isSimulated ?? false),
+                            onToggleTestButton: (btn) {
+                              final cur = client.inputState;
+                              final next = Set<String>.from(cur.buttons);
+                              if (!next.remove(btn)) next.add(btn);
+                              client.updateSimulatedInput(cur.copyWith(buttons: next));
                             },
                           ),
-                          const SizedBox(height: 16),
-                          _liveInputMonitorCard(client),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 18),
+                          _liveInputMonitorCard(client, activeDevice),
+                          const SizedBox(height: 12),
                           _driverHealthBar(client.health),
                         ],
                       ),
@@ -99,6 +97,17 @@ class _HomeShellState extends State<HomeShell> {
         );
       },
     );
+  }
+
+  DeviceInfo? _resolveVisibleDevice(EngineClient client, List<DeviceInfo> physical) {
+    if (_useVirtualTestPad) {
+      return client.simulatedDevice;
+    }
+    if (physical.isEmpty) return null;
+    for (final d in physical) {
+      if (d.id == client.selectedDeviceId) return d;
+    }
+    return physical.first;
   }
 
   Widget _topBar(EngineClient client) {
@@ -136,6 +145,24 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           const Spacer(),
+          // Global Stop button (always visible, highlighted when converting is active)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surfaceElevated,
+              foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
+              side: BorderSide(
+                color: client.remapEnabled ? AppColors.coral : AppColors.border,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            onPressed: client.remapEnabled ? () => client.setRemapEnabled(false) : null,
+            icon: const Icon(Icons.stop_circle_outlined, size: 17),
+            label: Text(
+              client.remapEnabled ? 'Stop Converting' : 'Stopped',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+            ),
+          ),
+          const SizedBox(width: 10),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
@@ -181,306 +208,383 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _detectedControllersCard(EngineClient client, List<DeviceInfo> physical) {
-    final sim = client.simulatedDevice;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _stepBadge('1'),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Connected Controller (Bluetooth / USB)',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Controllers plugged in via USB cable or paired over Bluetooth appear automatically.',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-            ),
-            const SizedBox(height: 14),
-            if (physical.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.bg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: const Column(
-                  children: [
-                    Icon(Icons.bluetooth_searching, size: 32, color: AppColors.textMuted),
-                    SizedBox(height: 8),
-                    Text(
-                      'No controller detected yet',
-                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Turn on your Bluetooth controller (e.g. Google Stadia) or plug in a USB cable.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-                    ),
-                  ],
-                ),
-              )
-            else
-              for (final dev in physical) _controllerTile(client, dev),
-            if (sim != null) ...[
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () {
-                    setState(() => _showTestPad = !_showTestPad);
-                    if (_showTestPad) {
-                      client.selectDevice(sim.id);
-                    } else if (physical.isNotEmpty) {
-                      client.selectDevice(physical.first.id);
-                    }
-                  },
-                  icon: Icon(
-                    _showTestPad ? Icons.visibility_off_outlined : Icons.science_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    _showTestPad ? 'Hide Virtual Test Pad' : 'Test with Virtual Pad',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-              ),
-              if (_showTestPad) _controllerTile(client, sim),
-            ],
-          ],
+  /// Horizontal row of compact square boxes matching the user's mockup:
+  /// [Detected Input Device]  --->  [Xbox 360] [DualShock] [Switch] [More Controllers v]
+  Widget _conversionBoxRow(
+    EngineClient client,
+    List<DeviceInfo> physical,
+    DeviceInfo? activeDevice,
+  ) {
+    final extraProfiles =
+        client.profiles.where((p) => !_primaryProfileIds.contains(p.id)).toList();
+    final isExtraActive =
+        client.remapEnabled && !_primaryProfileIds.contains(client.activeProfile.id);
+
+    return Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.center,
+      children: [
+        _detectedInputSquare(client, physical, activeDevice),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Icon(
+            Icons.arrow_forward_rounded,
+            size: 32,
+            color: client.remapEnabled ? AppColors.emerald : AppColors.textMuted,
+          ),
         ),
-      ),
+        _targetProfileSquare(
+          client: client,
+          profileId: 'preset-xbox360',
+          title: 'Xbox 360\nController',
+          icon: Icons.sports_esports,
+        ),
+        _targetProfileSquare(
+          client: client,
+          profileId: 'preset-universal-ds4',
+          title: 'DualShock\nController',
+          icon: Icons.gamepad_outlined,
+        ),
+        _targetProfileSquare(
+          client: client,
+          profileId: 'preset-switch',
+          title: 'Switch\nController',
+          icon: Icons.videogame_asset_outlined,
+        ),
+        _moreControllersSquare(client, extraProfiles, isExtraActive),
+      ],
     );
   }
 
-  Widget _controllerTile(EngineClient client, DeviceInfo dev) {
-    final selected = dev.id == client.selectedDeviceId;
-    final isBt = dev.connection == 'bluetooth';
-    final isUsb = dev.connection == 'usb';
-    final connLabel = dev.isSimulated
-        ? 'VIRTUAL TEST'
-        : isBt
-            ? 'BLUETOOTH'
-            : isUsb
-                ? 'USB CABLE'
-                : 'CONNECTED';
-    final connColor = dev.isSimulated
-        ? AppColors.amber
-        : isBt
-            ? AppColors.cyan
-            : AppColors.emerald;
+  Widget _detectedInputSquare(
+    EngineClient client,
+    List<DeviceInfo> physical,
+    DeviceInfo? activeDevice,
+  ) {
+    final multiPhysical = !_useVirtualTestPad && physical.length >= 2;
+    final hasDevice = activeDevice != null;
+    final isBt = activeDevice?.connection == 'bluetooth';
+    final isSim = activeDevice?.isSimulated ?? false;
+    final accent = !hasDevice
+        ? AppColors.textMuted
+        : isSim
+            ? AppColors.amber
+            : isBt
+                ? AppColors.cyan
+                : AppColors.emerald;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: selected ? AppColors.cyan.withValues(alpha: 0.12) : AppColors.surfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: selected ? AppColors.cyan : AppColors.border,
-            width: selected ? 1.6 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          onTap: () => client.selectDevice(dev.id),
-          leading: CircleAvatar(
-            backgroundColor: connColor.withValues(alpha: 0.16),
-            child: Icon(
-              dev.isSimulated
-                  ? Icons.science
-                  : isBt
-                      ? Icons.bluetooth_connected
-                      : Icons.usb,
-              color: connColor,
-              size: 20,
-            ),
-          ),
-          title: Text(
-            dev.name,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
-          ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _tag(connLabel, connColor),
-                Text(
-                  'VID:PID ${dev.vidPidHex}',
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                    color: AppColors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          trailing: Icon(
-            selected ? Icons.radio_button_checked : Icons.radio_button_off,
-            color: selected ? AppColors.cyan : AppColors.textMuted,
-          ),
+    return Container(
+      width: 176,
+      height: 124,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: hasDevice ? accent.withValues(alpha: 0.7) : AppColors.border,
+          width: hasDevice ? 1.6 : 1.2,
         ),
       ),
-    );
-  }
-
-  Widget _targetProfileCard(EngineClient client, RemapProfileModel activeProfile) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _stepBadge('2'),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Map To Controller Profile',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Pick what controller Steam, Xbox PC, and games should see.',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
-            ),
-            const SizedBox(height: 14),
-            for (final profile in client.profiles) _profileOptionTile(client, profile),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: client.remapEnabled ? AppColors.emerald : AppColors.cyan,
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () => client.setRemapEnabled(!client.remapEnabled),
-                icon: Icon(
-                  client.remapEnabled ? Icons.stop_circle_outlined : Icons.play_arrow_rounded,
-                  size: 22,
-                ),
-                label: Text(
-                  client.remapEnabled
-                      ? 'ACTIVE: CONVERTING TO ${RemapProfileModel.targetLabel(activeProfile.target).toUpperCase()}'
-                      : 'START CONVERTING',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _profileOptionTile(EngineClient client, RemapProfileModel profile) {
-    final selected = profile.id == client.activeProfile.id;
-    final isRecommended = profile.id == 'preset-xbox360' || profile.target == 'xbox360';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: selected ? AppColors.emerald.withValues(alpha: 0.12) : AppColors.surfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: selected ? AppColors.emerald : AppColors.border,
-            width: selected ? 1.6 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-          onTap: () => client.selectProfile(profile.id),
-          leading: Icon(
-            profile.target == 'keyboard_mouse' ? Icons.keyboard : Icons.sports_esports,
-            color: selected ? AppColors.emerald : AppColors.textMuted,
-          ),
-          title: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                profile.name,
-                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              Icon(
+                !hasDevice
+                    ? Icons.bluetooth_searching
+                    : isSim
+                        ? Icons.science
+                        : isBt
+                            ? Icons.bluetooth_connected
+                            : Icons.usb,
+                size: 16,
+                color: accent,
               ),
-              if (isRecommended) _tag('RECOMMENDED', AppColors.emerald),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  !hasDevice
+                      ? 'NO INPUT'
+                      : multiPhysical
+                          ? '${physical.length} DETECTED'
+                          : isSim
+                              ? 'TEST PAD'
+                              : isBt
+                                  ? 'BLUETOOTH'
+                                  : 'USB CABLE',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: accent,
+                  ),
+                ),
+              ),
             ],
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              profile.description,
+          const SizedBox(height: 8),
+          if (multiPhysical)
+            DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: const ValueKey('multi_device_dropdown'),
+                isExpanded: true,
+                isDense: true,
+                value: activeDevice!.id,
+                dropdownColor: AppColors.surfaceElevated,
+                style: const TextStyle(
+                  color: AppColors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+                items: physical
+                    .map(
+                      (d) => DropdownMenuItem(
+                        value: d.id,
+                        child: Text(d.name, overflow: TextOverflow.ellipsis),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (id) {
+                  if (id != null) client.selectDevice(id);
+                },
+              ),
+            )
+          else
+            Text(
+              activeDevice?.name ?? 'Detected Input\nDevice Here',
+              textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: hasDevice ? AppColors.textPrimary : AppColors.textMuted,
+              ),
             ),
+          if (hasDevice && !multiPhysical) ...[
+            const SizedBox(height: 4),
+            Text(
+              activeDevice.vidPidHex,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _targetProfileSquare({
+    required EngineClient client,
+    required String profileId,
+    required String title,
+    required IconData icon,
+  }) {
+    final isActive = client.remapEnabled && client.activeProfile.id == profileId;
+    final isSelected = client.activeProfile.id == profileId;
+
+    return SizedBox(
+      width: 136,
+      height: 124,
+      child: Material(
+        color: isActive
+            ? AppColors.emerald.withValues(alpha: 0.16)
+            : isSelected
+                ? AppColors.surfaceElevated
+                : AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isActive
+                ? AppColors.emerald
+                : isSelected
+                    ? AppColors.cyan.withValues(alpha: 0.55)
+                    : AppColors.border,
+            width: isActive ? 2.0 : 1.2,
           ),
-          trailing: Icon(
-            selected ? Icons.check_circle : Icons.radio_button_off,
-            color: selected ? AppColors.emerald : AppColors.textMuted,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => client.convertToProfile(profileId),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 24,
+                  color: isActive ? AppColors.emerald : AppColors.textMuted,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isActive ? 'ACTIVE' : 'Click to convert',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+                    color: isActive ? AppColors.emerald : AppColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _liveInputMonitorCard(EngineClient client) {
+  Widget _moreControllersSquare(
+    EngineClient client,
+    List<RemapProfileModel> extraProfiles,
+    bool isExtraActive,
+  ) {
+    return SizedBox(
+      width: 140,
+      height: 124,
+      child: Material(
+        color: isExtraActive ? AppColors.emerald.withValues(alpha: 0.16) : AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: isExtraActive ? AppColors.emerald : AppColors.border,
+            width: isExtraActive ? 2.0 : 1.2,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: PopupMenuButton<String>(
+          tooltip: 'More controller targets & test pad',
+          color: AppColors.surfaceElevated,
+          onSelected: (value) {
+            if (value == '__toggle_test_pad__') {
+              setState(() => _useVirtualTestPad = !_useVirtualTestPad);
+              final sim = client.simulatedDevice;
+              if (_useVirtualTestPad && sim != null) {
+                client.selectDevice(sim.id);
+              } else if (client.physicalDevices.isNotEmpty) {
+                client.selectDevice(client.physicalDevices.first.id);
+              }
+            } else {
+              client.convertToProfile(value);
+            }
+          },
+          itemBuilder: (context) => [
+            for (final p in extraProfiles)
+              PopupMenuItem<String>(
+                value: p.id,
+                child: Row(
+                  children: [
+                    Icon(
+                      p.target == 'keyboard_mouse' ? Icons.keyboard : Icons.gamepad,
+                      size: 16,
+                      color: AppColors.cyan,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(p.name, style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
+              ),
+            if (extraProfiles.isNotEmpty) const PopupMenuDivider(),
+            PopupMenuItem<String>(
+              value: '__toggle_test_pad__',
+              child: Row(
+                children: [
+                  Icon(
+                    _useVirtualTestPad ? Icons.visibility_off_outlined : Icons.science_outlined,
+                    size: 16,
+                    color: AppColors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    _useVirtualTestPad ? 'Disable Virtual Test Pad' : 'Use Virtual Test Pad',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.tune_rounded,
+                  size: 24,
+                  color: isExtraActive ? AppColors.emerald : AppColors.textMuted,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  isExtraActive ? client.activeProfile.name : 'More\nControllers',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
+                ),
+                const SizedBox(height: 4),
+                const Icon(Icons.keyboard_arrow_down, size: 16, color: AppColors.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _liveInputMonitorCard(EngineClient client, DeviceInfo? activeDevice) {
     final inp = client.inputState;
     final out = client.outputFrame;
-    final device = client.selectedDevice;
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.sensors, size: 18, color: AppColors.cyan),
+                const Icon(Icons.sensors, size: 17, color: AppColors.cyan),
                 const SizedBox(width: 8),
                 const Text(
                   'Live Input & Output Monitor',
-                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
                 ),
                 const Spacer(),
                 Text(
-                  device.name,
+                  activeDevice?.name ?? 'No Controller',
                   style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
-                final wide = constraints.maxWidth >= 680;
+                final wide = constraints.maxWidth >= 640;
                 final inputBox = _ioPanel(
                   title: 'DETECTED INPUT',
                   accent: AppColors.cyan,
@@ -491,13 +595,17 @@ class _HomeShellState extends State<HomeShell> {
                   lt: inp.leftTrigger,
                   rt: inp.rightTrigger,
                   badges: inp.buttons
-                      .map((b) => LogicalButton.label(b, controllerKind: device.kind))
+                      .map((b) => LogicalButton.label(
+                            b,
+                            controllerKind: activeDevice?.kind ?? 'google_stadia',
+                          ))
                       .toList(),
                 );
                 final outputBox = _ioPanel(
-                  title:
-                      'VIRTUAL OUTPUT (${RemapProfileModel.targetLabel(client.activeProfile.target).toUpperCase()})',
-                  accent: AppColors.emerald,
+                  title: client.remapEnabled
+                      ? 'VIRTUAL OUTPUT (${client.activeProfile.name.toUpperCase()})'
+                      : 'VIRTUAL OUTPUT (STOPPED)',
+                  accent: client.remapEnabled ? AppColors.emerald : AppColors.textMuted,
                   lx: out.leftStickX,
                   ly: out.leftStickY,
                   rx: out.rightStickX,
@@ -516,7 +624,7 @@ class _HomeShellState extends State<HomeShell> {
                     children: [
                       Expanded(child: inputBox),
                       const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        padding: EdgeInsets.symmetric(horizontal: 10),
                         child: Icon(Icons.arrow_forward_rounded, color: AppColors.textMuted),
                       ),
                       Expanded(child: outputBox),
@@ -535,52 +643,6 @@ class _HomeShellState extends State<HomeShell> {
                 );
               },
             ),
-            if (_showTestPad && device.isSimulated) ...[
-              const Divider(height: 24),
-              Row(
-                children: [
-                  const Text(
-                    'Virtual Test Controls',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: client.resetSimulatedInput,
-                    child: const Text('Release All'),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final btn in [
-                    LogicalButton.south,
-                    LogicalButton.east,
-                    LogicalButton.west,
-                    LogicalButton.north,
-                    LogicalButton.leftBumper,
-                    LogicalButton.rightBumper,
-                    LogicalButton.guide,
-                    LogicalButton.dpadUp,
-                    LogicalButton.dpadDown,
-                  ])
-                    FilterChip(
-                      label: Text(LogicalButton.label(btn, controllerKind: device.kind)),
-                      selected: inp.buttons.contains(btn),
-                      onSelected: (down) {
-                        final next = Set<String>.from(inp.buttons);
-                        if (down) {
-                          next.add(btn);
-                        } else {
-                          next.remove(btn);
-                        }
-                        client.updateSimulatedInput(inp.copyWith(buttons: next));
-                      },
-                    ),
-                ],
-              ),
-            ],
           ],
         ),
       ),
@@ -599,10 +661,10 @@ class _HomeShellState extends State<HomeShell> {
     required List<String> badges,
   }) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.border),
       ),
       child: Column(
@@ -612,41 +674,56 @@ class _HomeShellState extends State<HomeShell> {
             title,
             style: TextStyle(
               color: accent,
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.7,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Row(
             children: [
               _miniStick('LS', lx, ly, accent),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               _miniStick('RS', rx, ry, accent),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   children: [
                     _miniTrigger('LT', lt, accent),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     _miniTrigger('RT', rt, accent),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: badges.isEmpty
-                ? [
-                    const Text(
+                ? const [
+                    Text(
                       'Press any button on your controller to test...',
-                      style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                      style: TextStyle(color: AppColors.textMuted, fontSize: 11),
                     ),
                   ]
-                : badges.map((label) => _tag(label, accent)).toList(),
+                : badges
+                    .map(
+                      (label) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: accent.withValues(alpha: 0.45)),
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(color: accent, fontSize: 10, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    )
+                    .toList(),
           ),
         ],
       ),
@@ -657,13 +734,11 @@ class _HomeShellState extends State<HomeShell> {
     return Column(
       children: [
         SizedBox(
-          width: 48,
-          height: 48,
-          child: CustomPaint(
-            painter: _MiniStickPainter(x: x, y: y, accent: accent),
-          ),
+          width: 42,
+          height: 42,
+          child: CustomPaint(painter: _MiniStickPainter(x: x, y: y, accent: accent)),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
       ],
     );
@@ -673,27 +748,27 @@ class _HomeShellState extends State<HomeShell> {
     return Row(
       children: [
         SizedBox(
-          width: 22,
-          child: Text(label, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          width: 20,
+          child: Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
         ),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: value.clamp(0.0, 1.0),
-              minHeight: 7,
+              minHeight: 6,
               backgroundColor: AppColors.surfaceElevated,
               valueColor: AlwaysStoppedAnimation(accent),
             ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         SizedBox(
-          width: 34,
+          width: 30,
           child: Text(
             '${(value.clamp(0.0, 1.0) * 100).round()}%',
             textAlign: TextAlign.end,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
           ),
         ),
       ],
@@ -704,7 +779,7 @@ class _HomeShellState extends State<HomeShell> {
     final ready = health.virtualGamepadAvailable;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -713,7 +788,7 @@ class _HomeShellState extends State<HomeShell> {
                 Icon(
                   ready ? Icons.check_circle : Icons.warning_amber_rounded,
                   color: ready ? AppColors.emerald : AppColors.amber,
-                  size: 18,
+                  size: 16,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -731,10 +806,10 @@ class _HomeShellState extends State<HomeShell> {
               ],
             ),
             if (!ready && health.setupSteps.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               for (final step in health.setupSteps)
                 Padding(
-                  padding: const EdgeInsets.only(top: 3),
+                  padding: const EdgeInsets.only(top: 2),
                   child: SelectableText(
                     step,
                     style: const TextStyle(
@@ -750,38 +825,6 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
   }
-
-  Widget _stepBadge(String num) => Container(
-        width: 24,
-        height: 24,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppColors.cyan.withValues(alpha: 0.18),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: AppColors.cyan.withValues(alpha: 0.5)),
-        ),
-        child: Text(
-          num,
-          style: const TextStyle(
-            color: AppColors.cyan,
-            fontWeight: FontWeight.w800,
-            fontSize: 12,
-          ),
-        ),
-      );
-
-  Widget _tag(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.45)),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700),
-        ),
-      );
 }
 
 class _MiniStickPainter extends CustomPainter {
@@ -805,10 +848,10 @@ class _MiniStickPainter extends CustomPainter {
         ..strokeWidth = 1.4,
     );
     final dot = Offset(
-      center.dx + x.clamp(-1.0, 1.0) * (radius - 6),
-      center.dy - y.clamp(-1.0, 1.0) * (radius - 6),
+      center.dx + x.clamp(-1.0, 1.0) * (radius - 5),
+      center.dy - y.clamp(-1.0, 1.0) * (radius - 5),
     );
-    canvas.drawCircle(dot, 5, Paint()..color = accent);
+    canvas.drawCircle(dot, 4.5, Paint()..color = accent);
   }
 
   @override

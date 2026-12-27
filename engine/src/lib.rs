@@ -134,8 +134,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("openwasd_test_{}", uuid::Uuid::new_v4()));
         let store = ProfileStore::open_dir(dir.clone()).expect("open temp store");
         let list = store.list().expect("list seeded presets");
-        assert_eq!(list.len(), 3);
+        assert_eq!(list.len(), 4);
         assert_eq!(list[0].id, "preset-xbox360");
+        assert!(list.iter().any(|p| p.id == "preset-switch"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

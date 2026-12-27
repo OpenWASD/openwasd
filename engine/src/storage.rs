@@ -32,13 +32,9 @@ impl ProfileStore {
 
     fn ensure_defaults_seeded(&self) -> Result<()> {
         let existing = self.list()?;
-        if existing.is_empty() {
-            for preset in default_presets() {
+        for preset in default_presets() {
+            if !existing.iter().any(|p| p.id == preset.id) {
                 self.save(&preset)?;
-            }
-        } else if !existing.iter().any(|p| p.id == "preset-xbox360") {
-            if let Some(xbox) = default_presets().into_iter().find(|p| p.id == "preset-xbox360") {
-                self.save(&xbox)?;
             }
         }
         Ok(())
@@ -61,8 +57,9 @@ impl ProfileStore {
             let rank = |id: &str| match id {
                 "preset-xbox360" => 0,
                 "preset-universal-ds4" => 1,
-                "preset-steam-kb-mouse" => 2,
-                _ => 3,
+                "preset-switch" => 2,
+                "preset-steam-kb-mouse" => 3,
+                _ => 4,
             };
             rank(&a.id).cmp(&rank(&b.id)).then_with(|| a.name.cmp(&b.name))
         });

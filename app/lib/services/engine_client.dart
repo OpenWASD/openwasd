@@ -57,10 +57,17 @@ class EngineClient extends ChangeNotifier {
     ),
     RemapProfileModel(
       id: 'preset-universal-ds4',
-      name: 'PlayStation DualShock 4',
+      name: 'DualShock Controller',
       description:
           'Emulates a Sony DualShock 4 controller layout for PlayStation button prompts and Remote Play.',
       target: 'dual_shock4',
+    ),
+    RemapProfileModel(
+      id: 'preset-switch',
+      name: 'Switch Controller',
+      description:
+          'Converts your controller to Nintendo Switch button layout (A↔B, X↔Y) over XInput/uinput.',
+      target: 'xbox360',
     ),
     RemapProfileModel(
       id: 'preset-steam-kb-mouse',
@@ -218,6 +225,15 @@ class EngineClient extends ChangeNotifier {
     activeProfileId = profileId;
     notifyListeners();
     _send({'cmd': 'select_profile', 'profile_id': profileId});
+  }
+
+  /// Selects a target controller profile and starts converting immediately.
+  void convertToProfile(String profileId) {
+    activeProfileId = profileId;
+    remapEnabled = true;
+    notifyListeners();
+    _send({'cmd': 'select_profile', 'profile_id': profileId});
+    _send({'cmd': 'set_remap_enabled', 'enabled': true});
   }
 
   void setRemapEnabled(bool enabled) {

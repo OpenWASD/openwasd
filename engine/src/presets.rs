@@ -106,10 +106,35 @@ pub fn preset_kb_mouse() -> RemapProfile {
     }
 }
 
+/// Target Profile 3: Nintendo Switch Controller layout (A<->B and X<->Y swap).
+pub fn preset_switch_controller() -> RemapProfile {
+    use LogicalButton::*;
+    let mut buttons = standard_gamepad_buttons();
+    // Nintendo face layout swaps South/East (B/A) and West/North (Y/X)
+    buttons.insert(South, OutputAction::GamepadButton { button: East });
+    buttons.insert(East, OutputAction::GamepadButton { button: South });
+    buttons.insert(West, OutputAction::GamepadButton { button: North });
+    buttons.insert(North, OutputAction::GamepadButton { button: West });
+
+    RemapProfile {
+        id: "preset-switch".into(),
+        name: "Switch Controller".into(),
+        description: "Converts your controller to Nintendo Switch button layout (A↔B, X↔Y) over XInput/uinput.".into(),
+        target: VirtualTargetType::Xbox360,
+        hide_physical_device: true,
+        buttons,
+        left_stick: StickConfig::default_left(),
+        right_stick: StickConfig::default_right(),
+        left_trigger: TriggerConfig::default_left(),
+        right_trigger: TriggerConfig::default_right(),
+    }
+}
+
 pub fn default_presets() -> Vec<RemapProfile> {
     vec![
         preset_xbox360_standard(),
         preset_dualshock4(),
+        preset_switch_controller(),
         preset_kb_mouse(),
     ]
 }
