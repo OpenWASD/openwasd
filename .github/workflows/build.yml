@@ -1,32 +1,59 @@
-name: Build & Test OpenWASD (Windows, macOS, Linux)
+name: Build & Test OpenWASD
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  engine-test:
-    name: Rust Engine (${{ matrix.os }})
+  # Fast PR verification: cached Ubuntu + Windows checks in parallel (no macOS queue, no duplicate builds)
+  pr-checks:
+    name: PR Check (${{ matrix.os }})
+    if: github.event_name == 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
       - name: Test Rust Engine
         working-directory: engine
-        run: cargo test --verbose
-      - name: Build Release Engine
-        working-directory: engine
-        run: cargo build --release
+        run: cargo test
+      - name: Analyze & Test Flutter App
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Verify Windows Desktop Build
+        if: matrix.os == 'windows-latest'
+        working-directory: app
+        run: flutter build windows --release
 
-  flutter-build:
-    name: Flutter Desktop (${{ matrix.os }})
-    needs: engine-test
+  # Full 3-OS release bundles on main merges and manual runs (single pass per OS, cached)
+  build-bundles:
+    name: Build & Bundle (${{ matrix.platform }})
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -44,21 +71,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - name: Install Linux GTK dependencies
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
-      - name: Build Rust Engine
+      - name: Test & Build Rust Engine
         working-directory: engine
-        run: cargo build --release
+        run: |
+          cargo test
+          cargo build --release
       - name: Test & Build Flutter App
         working-directory: app
         run: |
           flutter pub get
+          flutter analyze --no-fatal-infos
           flutter test
           flutter build ${{ matrix.platform }} --release
       - name: Bundle Windows Release
