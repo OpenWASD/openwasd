@@ -1,6 +1,6 @@
 use crate::controllers::{
     friendly_name, identify_controller, parse_ds4_hid_report, parse_dualsense_hid_report,
-    parse_stadia_hid_report, PID_STADIA, VID_GOOGLE,
+    parse_stadia_hid_report,
 };
 use crate::model::{
     ConnectionType, ControllerInputState, ControllerKind, DeviceInfo, KeyCode, MouseButton,
@@ -75,8 +75,7 @@ impl PlatformBackend for MacOsBackend {
             for info in api.device_list() {
                 let is_gamepad = info.usage_page() == 0x01
                     && (info.usage() == 0x05 || info.usage() == 0x04);
-                let is_stadia = info.vendor_id() == VID_GOOGLE && info.product_id() == PID_STADIA;
-                if !is_gamepad && !is_stadia {
+                if !is_gamepad {
                     continue;
                 }
                 let path = info.path().to_string_lossy().to_string();
@@ -85,13 +84,18 @@ impl PlatformBackend for MacOsBackend {
                     info.product_id(),
                     info.product_string(),
                 );
+                let connection = match info.bus_type() {
+                    hidapi::BusType::Bluetooth => ConnectionType::Bluetooth,
+                    hidapi::BusType::Usb => ConnectionType::Usb,
+                    _ => ConnectionType::Unknown,
+                };
                 devices.push(DeviceInfo {
                     id: format!("hid:{path}"),
                     name: friendly_name(info.vendor_id(), info.product_id(), info.product_string()),
                     vendor_id: info.vendor_id(),
                     product_id: info.product_id(),
                     kind,
-                    connection: ConnectionType::Unknown,
+                    connection,
                     connected: true,
                     is_simulated: false,
                     battery_percent: None,
@@ -129,23 +133,41 @@ impl PlatformBackend for MacOsBackend {
             }
         }
 
-        let open = self.open_hid.get_mut(device_id)?;
-        let mut buf = [0u8; 64];
-        while let Ok(n) = open.device.read(&mut buf) {
-            if n == 0 {
-                break;
+        let mut disconnected = false;
+        let result = if let Some(open) = self.open_hid.get_mut(device_id) {
+            let mut buf = [0u8; 64];
+            loop {
+                match open.device.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        let parsed = match open.kind {
+                            ControllerKind::GoogleStadia => parse_stadia_hid_report(&buf[..n]),
+                            ControllerKind::DualShock4 => parse_ds4_hid_report(&buf[..n]),
+                            ControllerKind::DualSense => parse_dualsense_hid_report(&buf[..n]),
+                            _ => parse_stadia_hid_report(&buf[..n])
+                                .or_else(|| parse_ds4_hid_report(&buf[..n]))
+                                .or_else(|| parse_dualsense_hid_report(&buf[..n])),
+                        };
+                        if let Some(st) = parsed {
+                            open.last_state = st;
+                        }
+                    }
+                    Err(_) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
             }
-            let parsed = match open.kind {
-                ControllerKind::GoogleStadia => parse_stadia_hid_report(&buf[..n]),
-                ControllerKind::DualShock4 => parse_ds4_hid_report(&buf[..n]),
-                ControllerKind::DualSense => parse_dualsense_hid_report(&buf[..n]),
-                _ => parse_stadia_hid_report(&buf[..n]),
-            };
-            if let Some(st) = parsed {
-                open.last_state = st;
-            }
+            Some(open.last_state.clone())
+        } else {
+            None
+        };
+
+        if disconnected {
+            self.open_hid.remove(device_id);
+            return None;
         }
-        Some(open.last_state.clone())
+        result
     }
 
     fn start_virtual_output(

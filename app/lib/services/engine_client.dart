@@ -55,7 +55,7 @@ class EngineClient extends ChangeNotifier {
 
   List<RemapProfileModel> profiles = _builtInFallbackProfiles();
   String selectedDeviceId = 'sim-stadia-01';
-  String activeProfileId = 'preset-stadia-xbox360';
+  String activeProfileId = 'preset-xbox360';
 
   ControllerInputState inputState = const ControllerInputState();
   VirtualOutputFrame outputFrame = const VirtualOutputFrame();
@@ -64,6 +64,15 @@ class EngineClient extends ChangeNotifier {
     if (autoConnect) {
       unawaited(startAndConnect());
     }
+  }
+
+  List<DeviceInfo> get physicalDevices => devices.where((d) => !d.isSimulated).toList();
+
+  DeviceInfo? get simulatedDevice {
+    for (final d in devices) {
+      if (d.isSimulated) return d;
+    }
+    return null;
   }
 
   DeviceInfo get selectedDevice => devices.firstWhere(
@@ -310,83 +319,68 @@ class EngineClient extends ChangeNotifier {
         b: ButtonBindingModel(
           actions: [OutputActionModel(type: 'gamepad_button', button: b)],
         ),
-      LogicalButton.assistant: const ButtonBindingModel(
-        actions: [OutputActionModel(type: 'shift_layer', layer: 1, toggle: false)],
-        label: 'Hold: Desktop/Mouse Shift',
-      ),
-      LogicalButton.capture: const ButtonBindingModel(
-        actions: [OutputActionModel(type: 'key', key: 'f12')],
-        label: 'Screenshot (F12)',
-      ),
     };
 
-    const shift1Buttons = <String, ButtonBindingModel>{
-      LogicalButton.south: ButtonBindingModel(
-        actions: [OutputActionModel(type: 'mouse_button', button: 'left')],
-        label: 'Left Click',
-      ),
-      LogicalButton.east: ButtonBindingModel(
-        actions: [OutputActionModel(type: 'mouse_button', button: 'right')],
-        label: 'Right Click',
-      ),
-      LogicalButton.dpadUp: ButtonBindingModel(
-        actions: [OutputActionModel(type: 'key', key: 'volume_up')],
-      ),
-      LogicalButton.dpadDown: ButtonBindingModel(
-        actions: [OutputActionModel(type: 'key', key: 'volume_down')],
-      ),
-    };
+    final mainLayer = ShiftLayerModel(
+      index: 0,
+      name: 'Main',
+      colorHex: '#10B981',
+      buttons: standardButtons,
+      leftStick: const StickConfigModel(outputMode: 'left_stick'),
+      rightStick: const StickConfigModel(outputMode: 'right_stick'),
+      leftTrigger: const TriggerConfigModel(outputMode: 'left_trigger'),
+      rightTrigger: const TriggerConfigModel(outputMode: 'right_trigger'),
+    );
 
     return [
       RemapProfileModel(
-        id: 'preset-stadia-xbox360',
-        name: 'Google Stadia → Xbox 360 (Universal)',
+        id: 'preset-xbox360',
+        name: 'Xbox 360 Controller',
         description:
-            'Turns a Bluetooth or USB Google Stadia Controller into a native Xbox 360 gamepad for every PC game. Hold Assistant for Mouse/Media Shift; Capture takes F12 screenshots.',
-        target: 'hybrid_xbox_kb_mouse',
+            'Converts your connected controller 1:1 into a native Xbox 360 controller so Steam, Xbox PC (Game Pass), and Windows games recognize it out of the box.',
+        target: 'xbox360',
         sourceHint: 'google_stadia',
         hidePhysicalDevice: true,
         passThroughRumble: true,
+        layers: [mainLayer],
+      ),
+      RemapProfileModel(
+        id: 'preset-universal-ds4',
+        name: 'Universal → PlayStation DualShock 4',
+        description:
+            'Emulates a Sony DualShock 4 controller layout for PlayStation button prompts and Remote Play.',
+        target: 'dual_shock4',
+        sourceHint: 'dual_shock4',
+        hidePhysicalDevice: true,
+        passThroughRumble: true,
+        layers: [mainLayer],
+      ),
+      RemapProfileModel(
+        id: 'preset-steam-kb-mouse',
+        name: 'Steam-Style FPS & Desktop (KB + Mouse)',
+        description:
+            'Maps sticks to WASD + Mouse and triggers to Left/Right Click for games without native controller support.',
+        target: 'keyboard_mouse',
+        sourceHint: 'steam_controller',
+        hidePhysicalDevice: true,
+        passThroughRumble: false,
         layers: [
           ShiftLayerModel(
             index: 0,
-            name: 'Main (Xbox 360)',
+            name: 'KB + Mouse',
             colorHex: '#06B6D4',
-            buttons: standardButtons,
-            leftStick: const StickConfigModel(outputMode: 'left_stick'),
-            rightStick: const StickConfigModel(outputMode: 'right_stick'),
-            leftTrigger: const TriggerConfigModel(outputMode: 'left_trigger'),
-            rightTrigger: const TriggerConfigModel(outputMode: 'right_trigger'),
-          ),
-          const ShiftLayerModel(
-            index: 1,
-            name: 'Desktop & Media Shift',
-            colorHex: '#F59E0B',
-            buttons: shift1Buttons,
-            leftStick: StickConfigModel(outputMode: 'arrow_keys'),
-            rightStick: StickConfigModel(outputMode: 'mouse', curve: 'precision', mouseSpeed: 18),
-            leftTrigger: TriggerConfigModel(outputMode: 'mouse_right'),
-            rightTrigger: TriggerConfigModel(outputMode: 'mouse_left'),
-          ),
-          const ShiftLayerModel(
-            index: 2,
-            name: 'Shift 2 (Custom)',
-            colorHex: '#A855F7',
-            buttons: {},
-            leftStick: StickConfigModel(outputMode: 'left_stick'),
-            rightStick: StickConfigModel(outputMode: 'right_stick'),
-            leftTrigger: TriggerConfigModel(outputMode: 'left_trigger'),
-            rightTrigger: TriggerConfigModel(outputMode: 'right_trigger'),
-          ),
-          const ShiftLayerModel(
-            index: 3,
-            name: 'Shift 3 (Custom)',
-            colorHex: '#10B981',
-            buttons: {},
-            leftStick: StickConfigModel(outputMode: 'left_stick'),
-            rightStick: StickConfigModel(outputMode: 'right_stick'),
-            leftTrigger: TriggerConfigModel(outputMode: 'left_trigger'),
-            rightTrigger: TriggerConfigModel(outputMode: 'right_trigger'),
+            buttons: const {
+              LogicalButton.south: ButtonBindingModel(
+                actions: [OutputActionModel(type: 'key', key: 'space')],
+              ),
+              LogicalButton.east: ButtonBindingModel(
+                actions: [OutputActionModel(type: 'key', key: 'left_ctrl')],
+              ),
+            },
+            leftStick: const StickConfigModel(outputMode: 'wasd_keys'),
+            rightStick: const StickConfigModel(outputMode: 'mouse'),
+            leftTrigger: const TriggerConfigModel(outputMode: 'mouse_right'),
+            rightTrigger: const TriggerConfigModel(outputMode: 'mouse_left'),
           ),
         ],
       ),

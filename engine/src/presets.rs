@@ -485,11 +485,45 @@ pub fn preset_fps_pro() -> RemapProfile {
     }
 }
 
+/// Focused default preset: pure 1:1 Virtual Xbox 360 controller conversion.
+/// Works out of the box with Steam, Xbox PC / Game Pass, Epic Games, and Windows games
+/// for Google Stadia (Bluetooth & USB) and any other HID/Bluetooth controller.
+pub fn preset_xbox360_standard() -> RemapProfile {
+    let mut main_buttons = standard_xbox_buttons();
+    main_buttons.insert(
+        LogicalButton::Capture,
+        ButtonBinding::single(OutputAction::Disabled),
+    );
+    main_buttons.insert(
+        LogicalButton::Assistant,
+        ButtonBinding::single(OutputAction::Disabled),
+    );
+
+    RemapProfile {
+        id: "preset-xbox360".into(),
+        name: "Xbox 360 Controller".into(),
+        description: "Converts your connected controller 1:1 into a native Xbox 360 controller so Steam, Xbox PC (Game Pass), and Windows games recognize it out of the box.".into(),
+        target: VirtualTargetType::Xbox360,
+        source_hint: Some(ControllerKind::GoogleStadia),
+        hide_physical_device: true,
+        pass_through_rumble: true,
+        layers: vec![ShiftLayer {
+            index: 0,
+            name: "Xbox 360".into(),
+            color_hex: "#10B981".into(),
+            buttons: main_buttons,
+            left_stick: StickConfig::default_left(),
+            right_stick: StickConfig::default_right(),
+            left_trigger: TriggerConfig::default_left(),
+            right_trigger: TriggerConfig::default_right(),
+        }],
+    }
+}
+
 pub fn default_presets() -> Vec<RemapProfile> {
     vec![
-        preset_stadia_to_xbox360(),
+        preset_xbox360_standard(),
         preset_any_to_ds4(),
         preset_steam_desktop_kb_mouse(),
-        preset_fps_pro(),
     ]
 }

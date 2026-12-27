@@ -209,8 +209,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("openwasd_test_{}", uuid::Uuid::new_v4()));
         let store = ProfileStore::open_dir(dir.clone()).expect("open temp store");
         let list = store.list().expect("list seeded presets");
-        assert!(list.len() >= 4);
-        assert!(list.iter().any(|p| p.id == "preset-stadia-xbox360"));
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].id, "preset-xbox360");
 
         let mut custom = preset_stadia_to_xbox360();
         custom.id = "my-custom-game".into();

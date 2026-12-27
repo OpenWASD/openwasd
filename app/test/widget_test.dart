@@ -6,7 +6,58 @@ import 'package:openwasd_app/models/openwasd_models.dart';
 import 'package:openwasd_app/services/engine_client.dart';
 
 void main() {
-  testWidgets('OpenWASD renders Stadia preset, shift layers, and interactive test pad',
+  testWidgets('OpenWASD shows detected BT controller, target profile picker, and live Xbox 360 conversion',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final client = EngineClient(autoConnect: false);
+    addTearDown(client.dispose);
+
+    // Simulate a real Google Stadia Bluetooth controller connected
+    client.devices = [
+      const DeviceInfo(
+        id: 'hid:stadia-bt-1',
+        name: 'Google Stadia Controller',
+        vendorId: 0x18D1,
+        productId: 0x9400,
+        kind: 'google_stadia',
+        connection: 'bluetooth',
+        connected: true,
+        isSimulated: false,
+      ),
+      client.devices.first,
+    ];
+    client.selectedDeviceId = 'hid:stadia-bt-1';
+
+    await tester.pumpWidget(OpenWasdApp(client: client));
+    await tester.pumpAndSettle();
+
+    // Step 1: Connected Google Stadia Bluetooth controller is displayed clearly
+    expect(find.text('OpenWASD'), findsOneWidget);
+    expect(find.text('Google Stadia Controller'), findsWidgets);
+    expect(find.text('BLUETOOTH'), findsOneWidget);
+    expect(find.text('VID:PID 18D1:9400'), findsOneWidget);
+
+    // Step 2: Xbox 360 target profile is shown & selected by default
+    expect(find.text('Xbox 360 Controller'), findsOneWidget);
+    expect(find.text('START CONVERTING'), findsOneWidget);
+
+    // Start converting to Virtual Xbox 360
+    await tester.tap(find.text('START CONVERTING'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ACTIVE: CONVERTING TO VIRTUAL XBOX 360'), findsOneWidget);
+
+    // Live input monitor reflects A button pressed on Stadia -> Xbox A output
+    client.updateSimulatedInput(
+      const ControllerInputState(buttons: {LogicalButton.south}),
+    );
+    await tester.pumpAndSettle();
+    expect(client.outputFrame.gamepadButtons.contains(LogicalButton.south), isTrue);
+  });
+
+  testWidgets('Shows waiting message when no physical controller is plugged in',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -18,39 +69,7 @@ void main() {
     await tester.pumpWidget(OpenWasdApp(client: client));
     await tester.pumpAndSettle();
 
-    // Verify branding, Stadia preset, and Apply Remap button
-    expect(find.text('OpenWASD'), findsOneWidget);
-    expect(find.text('APPLY REMAP'), findsOneWidget);
-    expect(find.textContaining('Google Stadia'), findsWidgets);
-
-    // Toggle Remap Active
-    await tester.tap(find.text('APPLY REMAP'));
-    await tester.pumpAndSettle();
-    expect(find.text('REMAP ACTIVE'), findsOneWidget);
-
-    // Navigate to Sticks screen
-    await tester.tap(find.text('Sticks'));
-    await tester.pumpAndSettle();
-    expect(find.text('Analog Sticks & Triggers'), findsOneWidget);
-    expect(find.text('Instant Hair-Trigger Mode'), findsNWidgets(2));
-
-    // Navigate to Profiles screen
-    await tester.tap(find.text('Profiles'));
-    await tester.pumpAndSettle();
-    expect(find.text('Profiles & Presets'), findsOneWidget);
-
-    // Navigate to Devices screen and test simulated Stadia Assistant -> Shift Layer 1
-    await tester.tap(find.text('Devices'));
-    await tester.pumpAndSettle();
-    expect(find.text('Controllers & OS Driver Setup'), findsOneWidget);
-    expect(find.text('Interactive Stadia / Universal Test Pad'), findsOneWidget);
-
-    // Hold Assistant + A in simulated mode -> should activate Layer 1 and Mouse Left Click!
-    client.updateSimulatedInput(
-      const ControllerInputState(buttons: {LogicalButton.assistant, LogicalButton.south}),
-    );
-    await tester.pumpAndSettle();
-    expect(client.outputFrame.activeLayer, 1);
-    expect(client.outputFrame.heldMouseButtons.contains('left'), isTrue);
+    expect(find.text('No controller detected yet'), findsOneWidget);
+    expect(find.text('Test with Virtual Pad'), findsOneWidget);
   });
 }

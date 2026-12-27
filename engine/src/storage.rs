@@ -36,6 +36,10 @@ impl ProfileStore {
             for preset in default_presets() {
                 self.save(&preset)?;
             }
+        } else if !existing.iter().any(|p| p.id == "preset-xbox360") {
+            if let Some(xbox) = default_presets().into_iter().find(|p| p.id == "preset-xbox360") {
+                self.save(&xbox)?;
+            }
         }
         Ok(())
     }
@@ -53,7 +57,15 @@ impl ProfileStore {
                 }
             }
         }
-        profiles.sort_by(|a, b| a.name.cmp(&b.name));
+        profiles.sort_by(|a, b| {
+            let rank = |id: &str| match id {
+                "preset-xbox360" => 0,
+                "preset-universal-ds4" => 1,
+                "preset-steam-kb-mouse" => 2,
+                _ => 3,
+            };
+            rank(&a.id).cmp(&rank(&b.id)).then_with(|| a.name.cmp(&b.name))
+        });
         Ok(profiles)
     }
 

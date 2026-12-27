@@ -1,6 +1,6 @@
 use crate::controllers::{
     friendly_name, identify_controller, parse_ds4_hid_report, parse_dualsense_hid_report,
-    parse_stadia_hid_report, PID_STADIA, VID_GOOGLE,
+    parse_stadia_hid_report,
 };
 use crate::model::{
     ConnectionType, ControllerInputState, ControllerKind, DeviceInfo, KeyCode, LogicalButton,
@@ -138,39 +138,56 @@ impl PlatformBackend for WindowsBackend {
     fn list_physical_devices(&mut self) -> Vec<DeviceInfo> {
         let mut devices = Vec::new();
         let mut seen_hid_vid_pid = BTreeSet::new();
+        let mut seen_paths = BTreeSet::new();
+        let has_virtual_x360 = matches!(self.virtual_pad, ActiveVirtualPad::Xbox360(_));
 
         if let Some(api) = self.hid_api.as_mut() {
             let _ = api.refresh_devices();
             for info in api.device_list() {
-                // Usage page 0x01 (Generic Desktop), Usage 0x04 (Joystick) or 0x05 (Game Pad)
+                // Strictly select Generic Desktop (0x01) Gamepad (0x05) or Joystick (0x04)
+                // so composite pads like Google Stadia don't duplicate their audio/vendor interfaces.
                 let is_gamepad = info.usage_page() == 0x01
                     && (info.usage() == 0x05 || info.usage() == 0x04);
-                let is_stadia = info.vendor_id() == VID_GOOGLE && info.product_id() == PID_STADIA;
-                if !is_gamepad && !is_stadia {
+                if !is_gamepad {
                     continue;
                 }
+
+                // Skip our own virtual ViGEmBus Xbox 360 pad (VID 045E / PID 028E) when active
+                if has_virtual_x360 && info.vendor_id() == 0x045E && info.product_id() == 0x028E {
+                    continue;
+                }
+
                 let path = info.path().to_string_lossy().to_string();
-                let id = format!("hid:{}", path);
-                let kind = identify_controller(
-                    info.vendor_id(),
-                    info.product_id(),
-                    info.product_string(),
-                );
-                let name = friendly_name(info.vendor_id(), info.product_id(), info.product_string());
-                let connection = if path.to_ascii_lowercase().contains("bthle")
-                    || path.to_ascii_lowercase().contains("bthenum")
-                {
+                if !seen_paths.insert(path.clone()) {
+                    continue;
+                }
+
+                let path_lower = path.to_ascii_lowercase();
+                let is_bt = matches!(info.bus_type(), hidapi::BusType::Bluetooth)
+                    || path_lower.contains("00001812") // Windows Bluetooth LE HOGP (Google Stadia BT!)
+                    || path_lower.contains("00001124") // Windows Classic Bluetooth HID
+                    || path_lower.contains("bthle")
+                    || path_lower.contains("bthenum")
+                    || path_lower.contains("bluetooth");
+
+                let connection = if is_bt {
                     ConnectionType::Bluetooth
                 } else {
                     ConnectionType::Usb
                 };
 
-                seen_hid_vid_pid.insert((info.vendor_id(), info.product_id()));
+                let vid = info.vendor_id();
+                let pid = info.product_id();
+                let kind = identify_controller(vid, pid, info.product_string());
+                let name = friendly_name(vid, pid, info.product_string());
+                let id = format!("hid:{}", path);
+
+                seen_hid_vid_pid.insert((vid, pid));
                 devices.push(DeviceInfo {
                     id,
                     name,
-                    vendor_id: info.vendor_id(),
-                    product_id: info.product_id(),
+                    vendor_id: vid,
+                    product_id: pid,
                     kind,
                     connection,
                     connected: true,
@@ -181,10 +198,21 @@ impl PlatformBackend for WindowsBackend {
         }
 
         // Also include controllers exposed via XInput / WGI / DirectInput through gilrs
-        if let Some(gilrs) = self.gilrs.as_ref() {
+        if let Some(gilrs) = self.gilrs.as_mut() {
+            while let Some(_ev) = gilrs.next_event() {}
             for (gid, gp) in gilrs.gamepads() {
+                if !gp.is_connected() {
+                    continue;
+                }
                 let vid = gp.vendor_id().unwrap_or(0);
                 let pid = gp.product_id().unwrap_or(0);
+                // Avoid listing our own active ViGEmBus Virtual Xbox 360 output as an input device
+                if has_virtual_x360
+                    && ((vid == 0x045E && pid == 0x028E)
+                        || gp.name().to_ascii_lowercase().contains("xbox 360"))
+                {
+                    continue;
+                }
                 if vid != 0 && seen_hid_vid_pid.contains(&(vid, pid)) {
                     continue;
                 }
@@ -196,7 +224,7 @@ impl PlatformBackend for WindowsBackend {
                     product_id: pid,
                     kind,
                     connection: ConnectionType::Unknown,
-                    connected: gp.is_connected(),
+                    connected: true,
                     is_simulated: false,
                     battery_percent: None,
                 });
@@ -214,45 +242,74 @@ impl PlatformBackend for WindowsBackend {
                         .device_list()
                         .find(|d| d.path().to_string_lossy() == path)
                     {
-                        if let Ok(dev) = dev_info.open_device(api) {
-                            let _ = dev.set_blocking_mode(false);
-                            let kind = identify_controller(
-                                dev_info.vendor_id(),
-                                dev_info.product_id(),
-                                dev_info.product_string(),
-                            );
-                            self.open_hid.insert(
-                                device_id.to_string(),
-                                OpenHidController {
-                                    device: dev,
+                        match dev_info.open_device(api) {
+                            Ok(dev) => {
+                                let _ = dev.set_blocking_mode(false);
+                                let kind = identify_controller(
+                                    dev_info.vendor_id(),
+                                    dev_info.product_id(),
+                                    dev_info.product_string(),
+                                );
+                                info!(
+                                    "Opened HID controller {:04X}:{:04X} ({:?}) at {}",
+                                    dev_info.vendor_id(),
+                                    dev_info.product_id(),
                                     kind,
-                                    last_state: ControllerInputState::default(),
-                                },
-                            );
+                                    path
+                                );
+                                self.open_hid.insert(
+                                    device_id.to_string(),
+                                    OpenHidController {
+                                        device: dev,
+                                        kind,
+                                        last_state: ControllerInputState::default(),
+                                    },
+                                );
+                            }
+                            Err(e) => {
+                                warn!("Failed to open HID controller {path}: {e}");
+                            }
                         }
                     }
                 }
             }
 
-            if let Some(open) = self.open_hid.get_mut(device_id) {
+            let mut disconnected = false;
+            let result = if let Some(open) = self.open_hid.get_mut(device_id) {
                 let mut buf = [0u8; 64];
-                while let Ok(n) = open.device.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
-                    let parsed = match open.kind {
-                        ControllerKind::GoogleStadia => parse_stadia_hid_report(&buf[..n]),
-                        ControllerKind::DualShock4 => parse_ds4_hid_report(&buf[..n]),
-                        ControllerKind::DualSense => parse_dualsense_hid_report(&buf[..n]),
-                        _ => parse_stadia_hid_report(&buf[..n])
-                            .or_else(|| parse_ds4_hid_report(&buf[..n])),
-                    };
-                    if let Some(state) = parsed {
-                        open.last_state = state;
+                loop {
+                    match open.device.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            let parsed = match open.kind {
+                                ControllerKind::GoogleStadia => parse_stadia_hid_report(&buf[..n]),
+                                ControllerKind::DualShock4 => parse_ds4_hid_report(&buf[..n]),
+                                ControllerKind::DualSense => parse_dualsense_hid_report(&buf[..n]),
+                                _ => parse_stadia_hid_report(&buf[..n])
+                                    .or_else(|| parse_ds4_hid_report(&buf[..n]))
+                                    .or_else(|| parse_dualsense_hid_report(&buf[..n])),
+                            };
+                            if let Some(state) = parsed {
+                                open.last_state = state;
+                            }
+                        }
+                        Err(_) => {
+                            disconnected = true;
+                            break;
+                        }
                     }
                 }
-                return Some(open.last_state.clone());
+                Some(open.last_state.clone())
+            } else {
+                None
+            };
+
+            if disconnected {
+                warn!("HID controller disconnected: {device_id}");
+                self.open_hid.remove(device_id);
+                return None;
             }
+            return result;
         }
 
         if let Some(gid_str) = device_id.strip_prefix("gilrs:") {

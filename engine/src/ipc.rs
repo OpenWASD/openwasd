@@ -78,7 +78,8 @@ impl EngineCore {
         let profiles = store.list()?;
         let active_profile_id = profiles
             .iter()
-            .find(|p| p.id == "preset-stadia-xbox360")
+            .find(|p| p.id == "preset-xbox360")
+            .or_else(|| profiles.iter().find(|p| p.id == "preset-stadia-xbox360"))
             .or_else(|| profiles.first())
             .map(|p| p.id.clone())
             .unwrap_or_default();
@@ -122,13 +123,42 @@ impl EngineCore {
         }
     }
 
-    fn rescan_devices(&mut self) {
+    /// Rescans physical USB/Bluetooth controllers and returns `true` if the detected set changed.
+    fn rescan_devices(&mut self) -> bool {
+        let old_ids: Vec<String> = self.devices.iter().map(|d| d.id.clone()).collect();
         let mut devs = self.backend.list_physical_devices();
         devs.push(simulated_stadia_device());
-        if !devs.iter().any(|d| d.id == self.selected_device_id) {
+
+        let new_ids: Vec<String> = devs.iter().map(|d| d.id.clone()).collect();
+        let changed = old_ids != new_ids;
+
+        // Auto-switch from simulated pad to a newly connected physical controller,
+        // or fall back cleanly if the selected physical controller disconnected.
+        let currently_sim = self
+            .devices
+            .iter()
+            .find(|d| d.id == self.selected_device_id)
+            .map(|d| d.is_simulated)
+            .unwrap_or(true);
+        let still_exists = devs.iter().any(|d| d.id == self.selected_device_id);
+
+        if !still_exists || (currently_sim && devs.iter().any(|d| !d.is_simulated)) {
             self.selected_device_id = devs[0].id.clone();
         }
+
+        if changed {
+            let real_count = devs.iter().filter(|d| !d.is_simulated).count();
+            info!("Detected {real_count} physical controller(s)");
+            for d in devs.iter().filter(|d| !d.is_simulated) {
+                info!(
+                    "  - {} [{:04X}:{:04X}] via {:?} ({})",
+                    d.name, d.vendor_id, d.product_id, d.connection, d.id
+                );
+            }
+        }
+
         self.devices = devs;
+        changed
     }
 
     fn set_remap_enabled(&mut self, enabled: bool) {
@@ -305,10 +335,24 @@ pub async fn run_server(port: u16, store: ProfileStore) -> Result<()> {
             last_tick = now;
             frame_counter = frame_counter.wrapping_add(1);
 
-            let telemetry_ev = {
+            let (telemetry_ev, hotplug_snapshot) = {
                 let mut guard = loop_core.lock().expect("engine mutex poisoned");
-                guard.tick(dt_ms)
+                // Automatically detect plugged-in USB or connected Bluetooth controllers every ~1.5s
+                let snapshot = if frame_counter % 187 == 0 && guard.rescan_devices() {
+                    Some(guard.snapshot_event())
+                } else {
+                    None
+                };
+                (guard.tick(dt_ms), snapshot)
             };
+
+            if let Some(snap) = hotplug_snapshot {
+                if loop_tx.receiver_count() > 0 {
+                    if let Ok(json) = serde_json::to_string(&snap) {
+                        let _ = loop_tx.send(json);
+                    }
+                }
+            }
 
             // Broadcast telemetry at ~31 Hz to keep UI silky smooth without flooding JSON
             if frame_counter % 4 == 0 && loop_tx.receiver_count() > 0 {
