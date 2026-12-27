@@ -6,9 +6,32 @@ import 'package:openwasd_app/models/openwasd_models.dart';
 import 'package:openwasd_app/services/engine_client.dart';
 
 void main() {
+  testWidgets('Target boxes are greyed out and unclickable when no input device is connected',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(884, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final client = EngineClient(autoConnect: false);
+    addTearDown(client.dispose);
+
+    await tester.pumpWidget(OpenWasdApp(client: client));
+    await tester.pumpAndSettle();
+
+    expect(find.text('NO INPUT'), findsOneWidget);
+    expect(find.text('Connect input'), findsNWidgets(3));
+    expect(find.byKey(const ValueKey('window_minimize_btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('window_close_btn')), findsOneWidget);
+
+    // Tapping a greyed-out target square while no input is connected must do nothing
+    await tester.tap(find.text('Xbox 360\nController'));
+    await tester.pumpAndSettle();
+    expect(client.remapEnabled, isFalse);
+  });
+
   testWidgets('Single connected Stadia BT controller renders square boxes, converts on click, and stops globally',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.physicalSize = const Size(884, 780);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
@@ -33,7 +56,7 @@ void main() {
     await tester.pumpWidget(OpenWasdApp(client: client));
     await tester.pumpAndSettle();
 
-    // Detected Stadia BT box + target square boxes visible
+    // Detected Stadia BT box + target square boxes visible with no scrolling
     expect(find.text('BLUETOOTH'), findsOneWidget);
     expect(find.text('Google Stadia Controller'), findsWidgets);
     expect(find.text('Xbox 360\nController'), findsOneWidget);
@@ -63,7 +86,7 @@ void main() {
 
   testWidgets('Input square turns into a dropdown when 2 or more physical controllers are connected',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.physicalSize = const Size(884, 780);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 

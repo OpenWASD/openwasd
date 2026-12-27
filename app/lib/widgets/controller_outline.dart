@@ -51,8 +51,8 @@ class ControllerOutlineView extends StatelessWidget {
     final dev = device;
     if (dev == null) {
       return Container(
-        height: 250,
         alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         decoration: BoxDecoration(
           color: AppColors.surface.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(16),
@@ -61,16 +61,17 @@ class ControllerOutlineView extends StatelessWidget {
         child: const Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.bluetooth_searching, size: 44, color: AppColors.textMuted),
-            SizedBox(height: 12),
+            Icon(Icons.bluetooth_searching, size: 40, color: AppColors.textMuted),
+            SizedBox(height: 10),
             Text(
               'Waiting for a Controller',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
-            SizedBox(height: 6),
+            SizedBox(height: 4),
             Text(
               'Pair a Bluetooth controller (like Google Stadia) or plug in via USB cable.',
-              style: TextStyle(color: AppColors.textMuted, fontSize: 13),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: AppColors.textMuted, fontSize: 12),
             ),
           ],
         ),
@@ -81,7 +82,7 @@ class ControllerOutlineView extends StatelessWidget {
     final highlightColor = isConverting ? AppColors.emerald : AppColors.cyan;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
         color: AppColors.surface.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(16),
@@ -114,61 +115,65 @@ class ControllerOutlineView extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500, maxHeight: 320),
-            child: AspectRatio(
-              aspectRatio: _stadiaAspect,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final h = constraints.maxHeight;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: isStadia
-                            ? Image.asset(
-                                'assets/controllers/stadia_outline.png',
-                                fit: BoxFit.contain,
-                                color: AppColors.textPrimary.withValues(alpha: 0.88),
-                              )
-                            : CustomPaint(
-                                painter: _GenericOutlinePainter(
-                                  strokeColor: AppColors.textPrimary.withValues(alpha: 0.85),
-                                ),
-                              ),
-                      ),
-                      Positioned.fill(
-                        child: CustomPaint(
-                          painter: _LiveHighlightPainter(
-                            input: input,
-                            accent: highlightColor,
-                            spots: _stadiaSpots,
+          const SizedBox(height: 6),
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460, maxHeight: 280),
+                child: AspectRatio(
+                  aspectRatio: _stadiaAspect,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final w = constraints.maxWidth;
+                      final h = constraints.maxHeight;
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(
+                            child: isStadia
+                                ? Image.asset(
+                                    'assets/controllers/stadia_outline.png',
+                                    fit: BoxFit.contain,
+                                    color: AppColors.textPrimary.withValues(alpha: 0.88),
+                                  )
+                                : CustomPaint(
+                                    painter: _GenericOutlinePainter(
+                                      strokeColor: AppColors.textPrimary.withValues(alpha: 0.85),
+                                    ),
+                                  ),
                           ),
-                        ),
-                      ),
-                      if (interactiveTestMode && onToggleTestButton != null)
-                        for (final entry in _stadiaSpots.entries)
-                          Positioned(
-                            left: w * entry.value.x - w * entry.value.r,
-                            top: h * entry.value.y - w * entry.value.r,
-                            width: w * entry.value.r * 2,
-                            height: w * entry.value.r * 2,
-                            child: Tooltip(
-                              message: LogicalButton.label(entry.key, controllerKind: dev.kind),
-                              child: MouseRegion(
-                                cursor: SystemMouseCursors.click,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => onToggleTestButton!(entry.key),
-                                ),
+                          Positioned.fill(
+                            child: CustomPaint(
+                              painter: _LiveHighlightPainter(
+                                input: input,
+                                accent: highlightColor,
+                                spots: _stadiaSpots,
                               ),
                             ),
                           ),
-                    ],
-                  );
-                },
+                          if (interactiveTestMode && onToggleTestButton != null)
+                            for (final entry in _stadiaSpots.entries)
+                              Positioned(
+                                left: w * entry.value.x - w * entry.value.r,
+                                top: h * entry.value.y - w * entry.value.r,
+                                width: w * entry.value.r * 2,
+                                height: w * entry.value.r * 2,
+                                child: Tooltip(
+                                  message: LogicalButton.label(entry.key, controllerKind: dev.kind),
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => onToggleTestButton!(entry.key),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
               ),
             ),
           ),

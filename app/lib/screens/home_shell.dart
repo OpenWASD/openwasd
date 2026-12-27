@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../models/openwasd_models.dart';
 import '../services/engine_client.dart';
+import '../services/window_controls.dart';
 import '../theme/app_theme.dart';
 import '../widgets/controller_outline.dart';
 
-/// Clean square-tile controller converter layout:
-/// - Top bar with Engine status, Scan, and Global Stop button
+/// Seamless frameless controller converter layout (fits 884x780 with no scrollbar):
+/// - Seamless draggable header with app icon, status, Global Stop, Minimize & Close
 /// - Horizontal conversion row: [Detected Input Device (auto-dropdown on 2+)] -> [Xbox 360] [DualShock] [Switch] [More v]
+///   (target boxes are greyed out & unclickable when no input device is connected)
 /// - Center connected controller outline with live button & stick highlights
 /// - Bottom Live Input & Output Monitor + compact driver status bar
 class HomeShell extends StatefulWidget {
@@ -38,62 +40,73 @@ class _HomeShellState extends State<HomeShell> {
         final activeDevice = _resolveVisibleDevice(client, physical);
 
         return Scaffold(
-          body: Column(
-            children: [
-              _topBar(client),
-              if (client.lastError != null)
-                Container(
-                  width: double.infinity,
-                  color: AppColors.amber.withValues(alpha: 0.14),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 7),
-                  child: Row(
+          body: Container(
+            decoration: BoxDecoration(
+              color: AppColors.bg,
+              border: Border.all(color: AppColors.border.withValues(alpha: 0.75)),
+            ),
+            child: Center(
+              child: ConstrainedBox(
+                // Exact width of the square-box row (176 + 40 + 136*3 + 140 + 14*5 = 834)
+                constraints: const BoxConstraints(maxWidth: 834),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 10, 0, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(Icons.info_outline, size: 15, color: AppColors.amber),
-                      const SizedBox(width: 8),
+                      _seamlessHeader(client),
+                      if (client.lastError != null) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.amber.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.amber.withValues(alpha: 0.35)),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline, size: 14, color: AppColors.amber),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  client.lastError!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: AppColors.amber, fontSize: 11),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      _conversionBoxRow(client, physical, activeDevice),
+                      const SizedBox(height: 14),
                       Expanded(
-                        child: Text(
-                          client.lastError!,
-                          style: const TextStyle(color: AppColors.amber, fontSize: 12),
+                        child: ControllerOutlineView(
+                          device: activeDevice,
+                          input: client.inputState,
+                          isConverting: client.remapEnabled && activeDevice != null,
+                          interactiveTestMode:
+                              _useVirtualTestPad && (activeDevice?.isSimulated ?? false),
+                          onToggleTestButton: (btn) {
+                            final cur = client.inputState;
+                            final next = Set<String>.from(cur.buttons);
+                            if (!next.remove(btn)) next.add(btn);
+                            client.updateSimulatedInput(cur.copyWith(buttons: next));
+                          },
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      _liveInputMonitorCard(client, activeDevice),
+                      const SizedBox(height: 10),
+                      _driverHealthBar(client.health),
                     ],
                   ),
                 ),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                  child: Center(
-                    child: ConstrainedBox(
-                      // Exact width of the square-box row (176 + 40 + 136*3 + 140 + 14*5 = 834)
-                      constraints: const BoxConstraints(maxWidth: 834),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _conversionBoxRow(client, physical, activeDevice),
-                          const SizedBox(height: 18),
-                          ControllerOutlineView(
-                            device: activeDevice,
-                            input: client.inputState,
-                            isConverting: client.remapEnabled,
-                            interactiveTestMode: _useVirtualTestPad && (activeDevice?.isSimulated ?? false),
-                            onToggleTestButton: (btn) {
-                              final cur = client.inputState;
-                              final next = Set<String>.from(cur.buttons);
-                              if (!next.remove(btn)) next.add(btn);
-                              client.updateSimulatedInput(cur.copyWith(buttons: next));
-                            },
-                          ),
-                          const SizedBox(height: 18),
-                          _liveInputMonitorCard(client, activeDevice),
-                          const SizedBox(height: 12),
-                          _driverHealthBar(client.health),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
               ),
-            ],
+            ),
           ),
         );
       },
@@ -111,100 +124,163 @@ class _HomeShellState extends State<HomeShell> {
     return physical.first;
   }
 
-  Widget _topBar(EngineClient client) {
-    return Container(
-      height: 64,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: const BoxDecoration(
-        color: AppColors.surface,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [AppColors.cyan, AppColors.emerald]),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.gamepad, color: Colors.black, size: 22),
-          ),
-          const SizedBox(width: 12),
-          const Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'OpenWASD',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, height: 1.1),
+  /// Seamless top header integrated directly into the app canvas (no distinct OS toolbar).
+  /// Dragging empty space moves the frameless window; exposes only Minimize and Close.
+  Widget _seamlessHeader(EngineClient client) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => WindowControls.startDrag(),
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: Image.asset(
+                'assets/brand/openwasd_icon.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
               ),
-              Text(
-                'Universal Controller Converter',
-                style: TextStyle(color: AppColors.textMuted, fontSize: 11),
-              ),
-            ],
-          ),
-          const Spacer(),
-          // Global Stop button (always visible, highlighted when converting is active)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surfaceElevated,
-              foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
-              side: BorderSide(
-                color: client.remapEnabled ? AppColors.coral : AppColors.border,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             ),
-            onPressed: client.remapEnabled ? () => client.setRemapEnabled(false) : null,
-            icon: const Icon(Icons.stop_circle_outlined, size: 17),
-            label: Text(
-              client.remapEnabled ? 'Stop Converting' : 'Stopped',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'OpenWASD',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, height: 1.1),
+                  ),
+                  Text(
+                    'Controller Converter',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 10.5),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: (client.connected ? AppColors.emerald : AppColors.amber)
-                  .withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
+            const SizedBox(width: 8),
+            // Global Stop button (always visible, highlighted when converting is active)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: client.remapEnabled ? AppColors.coral : AppColors.surface,
+                foregroundColor: client.remapEnabled ? Colors.white : AppColors.textMuted,
+                side: BorderSide(
+                  color: client.remapEnabled ? AppColors.coral : AppColors.border,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                minimumSize: const Size(0, 32),
+              ),
+              onPressed: client.remapEnabled ? () => client.setRemapEnabled(false) : null,
+              icon: const Icon(Icons.stop_circle_outlined, size: 15),
+              label: Text(
+                client.remapEnabled ? 'Stop Converting' : 'Stopped',
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
                 color: (client.connected ? AppColors.emerald : AppColors.amber)
-                    .withValues(alpha: 0.45),
+                    .withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: (client.connected ? AppColors.emerald : AppColors.amber)
+                      .withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: client.connected ? AppColors.emerald : AppColors.amber,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    client.connected ? 'Engine Connected' : 'Local Preview',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: client.connected ? AppColors.emerald : AppColors.amber,
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: client.connected ? AppColors.emerald : AppColors.amber,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  client.connected ? 'Engine Connected' : 'Local Preview',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: client.connected ? AppColors.emerald : AppColors.amber,
-                  ),
-                ),
-              ],
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                minimumSize: const Size(0, 32),
+                side: const BorderSide(color: AppColors.border),
+              ),
+              onPressed: client.scanDevices,
+              icon: const Icon(Icons.refresh, size: 14),
+              label: const Text('Scan', style: TextStyle(fontSize: 11)),
+            ),
+            const SizedBox(width: 8),
+            Container(width: 1, height: 18, color: AppColors.border),
+            const SizedBox(width: 4),
+            _windowControlButton(
+              key: const ValueKey('window_minimize_btn'),
+              icon: Icons.remove_rounded,
+              tooltip: 'Minimize',
+              onTap: WindowControls.minimize,
+            ),
+            const SizedBox(width: 2),
+            _windowControlButton(
+              key: const ValueKey('window_close_btn'),
+              icon: Icons.close_rounded,
+              tooltip: 'Close',
+              isClose: true,
+              onTap: WindowControls.close,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _windowControlButton({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool isClose = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: onTap,
+          hoverColor: isClose
+              ? AppColors.coral.withValues(alpha: 0.85)
+              : AppColors.surfaceElevated,
+          child: SizedBox(
+            width: 32,
+            height: 30,
+            child: Icon(
+              icon,
+              size: 16,
+              color: AppColors.textMuted,
             ),
           ),
-          const SizedBox(width: 10),
-          OutlinedButton.icon(
-            onPressed: client.scanDevices,
-            icon: const Icon(Icons.refresh, size: 16),
-            label: const Text('Scan'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -216,10 +292,11 @@ class _HomeShellState extends State<HomeShell> {
     List<DeviceInfo> physical,
     DeviceInfo? activeDevice,
   ) {
+    final hasDevice = activeDevice != null;
     final extraProfiles =
         client.profiles.where((p) => !_primaryProfileIds.contains(p.id)).toList();
     final isExtraActive =
-        client.remapEnabled && !_primaryProfileIds.contains(client.activeProfile.id);
+        hasDevice && client.remapEnabled && !_primaryProfileIds.contains(client.activeProfile.id);
 
     return Wrap(
       spacing: 14,
@@ -233,7 +310,9 @@ class _HomeShellState extends State<HomeShell> {
           child: Icon(
             Icons.arrow_forward_rounded,
             size: 32,
-            color: client.remapEnabled ? AppColors.emerald : AppColors.textMuted,
+            color: (hasDevice && client.remapEnabled)
+                ? AppColors.emerald
+                : AppColors.textMuted.withValues(alpha: hasDevice ? 1.0 : 0.4),
           ),
         ),
         _targetProfileSquare(
@@ -241,20 +320,23 @@ class _HomeShellState extends State<HomeShell> {
           profileId: 'preset-xbox360',
           title: 'Xbox 360\nController',
           icon: Icons.sports_esports,
+          enabled: hasDevice,
         ),
         _targetProfileSquare(
           client: client,
           profileId: 'preset-universal-ds4',
           title: 'DualShock\nController',
           icon: Icons.gamepad_outlined,
+          enabled: hasDevice,
         ),
         _targetProfileSquare(
           client: client,
           profileId: 'preset-switch',
           title: 'Switch\nController',
           icon: Icons.videogame_asset_outlined,
+          enabled: hasDevice,
         ),
-        _moreControllersSquare(client, extraProfiles, isExtraActive),
+        _moreControllersSquare(client, extraProfiles, isExtraActive, hasDevice),
       ],
     );
   }
@@ -278,7 +360,7 @@ class _HomeShellState extends State<HomeShell> {
 
     return Container(
       width: 176,
-      height: 124,
+      height: 118,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -391,68 +473,80 @@ class _HomeShellState extends State<HomeShell> {
     required String profileId,
     required String title,
     required IconData icon,
+    required bool enabled,
   }) {
-    final isActive = client.remapEnabled && client.activeProfile.id == profileId;
-    final isSelected = client.activeProfile.id == profileId;
+    final isActive = enabled && client.remapEnabled && client.activeProfile.id == profileId;
+    final isSelected = enabled && client.activeProfile.id == profileId;
 
     return SizedBox(
       width: 136,
-      height: 124,
-      child: Material(
-        color: isActive
-            ? AppColors.emerald.withValues(alpha: 0.16)
-            : isSelected
-                ? AppColors.surfaceElevated
-                : AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: isActive
-                ? AppColors.emerald
-                : isSelected
-                    ? AppColors.cyan.withValues(alpha: 0.55)
-                    : AppColors.border,
-            width: isActive ? 2.0 : 1.2,
+      height: 118,
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.42,
+        child: Material(
+          color: !enabled
+              ? AppColors.surface.withValues(alpha: 0.65)
+              : isActive
+                  ? AppColors.emerald.withValues(alpha: 0.16)
+                  : isSelected
+                      ? AppColors.surfaceElevated
+                      : AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: !enabled
+                  ? AppColors.border.withValues(alpha: 0.7)
+                  : isActive
+                      ? AppColors.emerald
+                      : isSelected
+                          ? AppColors.cyan.withValues(alpha: 0.55)
+                          : AppColors.border,
+              width: isActive ? 2.0 : 1.2,
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => client.convertToProfile(profileId),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 24,
-                  color: isActive ? AppColors.emerald : AppColors.textMuted,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  isActive ? 'ACTIVE' : 'Click to convert',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: enabled ? () => client.convertToProfile(profileId) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 24,
                     color: isActive ? AppColors.emerald : AppColors.textMuted,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 7),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: enabled ? AppColors.textPrimary : AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    !enabled
+                        ? 'Connect input'
+                        : isActive
+                            ? 'ACTIVE'
+                            : 'Click to convert',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: isActive ? FontWeight.w800 : FontWeight.w500,
+                      color: isActive ? AppColors.emerald : AppColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -464,92 +558,103 @@ class _HomeShellState extends State<HomeShell> {
     EngineClient client,
     List<RemapProfileModel> extraProfiles,
     bool isExtraActive,
+    bool hasDevice,
   ) {
     return SizedBox(
       width: 140,
-      height: 124,
-      child: Material(
-        color: isExtraActive ? AppColors.emerald.withValues(alpha: 0.16) : AppColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: isExtraActive ? AppColors.emerald : AppColors.border,
-            width: isExtraActive ? 2.0 : 1.2,
+      height: 118,
+      child: Opacity(
+        opacity: hasDevice ? 1.0 : 0.65,
+        child: Material(
+          color: isExtraActive ? AppColors.emerald.withValues(alpha: 0.16) : AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isExtraActive ? AppColors.emerald : AppColors.border,
+              width: isExtraActive ? 2.0 : 1.2,
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: PopupMenuButton<String>(
-          tooltip: 'More controller targets & test pad',
-          color: AppColors.surfaceElevated,
-          onSelected: (value) {
-            if (value == '__toggle_test_pad__') {
-              setState(() => _useVirtualTestPad = !_useVirtualTestPad);
-              final sim = client.simulatedDevice;
-              if (_useVirtualTestPad && sim != null) {
-                client.selectDevice(sim.id);
-              } else if (client.physicalDevices.isNotEmpty) {
-                client.selectDevice(client.physicalDevices.first.id);
+          clipBehavior: Clip.antiAlias,
+          child: PopupMenuButton<String>(
+            tooltip: 'More controller targets & test pad',
+            color: AppColors.surfaceElevated,
+            onSelected: (value) {
+              if (value == '__toggle_test_pad__') {
+                setState(() => _useVirtualTestPad = !_useVirtualTestPad);
+                final sim = client.simulatedDevice;
+                if (_useVirtualTestPad && sim != null) {
+                  client.selectDevice(sim.id);
+                } else if (client.physicalDevices.isNotEmpty) {
+                  client.selectDevice(client.physicalDevices.first.id);
+                }
+              } else if (hasDevice) {
+                client.convertToProfile(value);
               }
-            } else {
-              client.convertToProfile(value);
-            }
-          },
-          itemBuilder: (context) => [
-            for (final p in extraProfiles)
+            },
+            itemBuilder: (context) => [
+              for (final p in extraProfiles)
+                PopupMenuItem<String>(
+                  value: p.id,
+                  enabled: hasDevice,
+                  child: Row(
+                    children: [
+                      Icon(
+                        p.target == 'keyboard_mouse' ? Icons.keyboard : Icons.gamepad,
+                        size: 16,
+                        color: hasDevice ? AppColors.cyan : AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        p.name,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: hasDevice ? AppColors.textPrimary : AppColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (extraProfiles.isNotEmpty) const PopupMenuDivider(),
               PopupMenuItem<String>(
-                value: p.id,
+                value: '__toggle_test_pad__',
                 child: Row(
                   children: [
                     Icon(
-                      p.target == 'keyboard_mouse' ? Icons.keyboard : Icons.gamepad,
+                      _useVirtualTestPad ? Icons.visibility_off_outlined : Icons.science_outlined,
                       size: 16,
-                      color: AppColors.cyan,
+                      color: AppColors.amber,
                     ),
                     const SizedBox(width: 8),
-                    Text(p.name, style: const TextStyle(fontSize: 13)),
+                    Text(
+                      _useVirtualTestPad ? 'Disable Virtual Test Pad' : 'Use Virtual Test Pad',
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ],
                 ),
               ),
-            if (extraProfiles.isNotEmpty) const PopupMenuDivider(),
-            PopupMenuItem<String>(
-              value: '__toggle_test_pad__',
-              child: Row(
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(
-                    _useVirtualTestPad ? Icons.visibility_off_outlined : Icons.science_outlined,
-                    size: 16,
-                    color: AppColors.amber,
+                    Icons.tune_rounded,
+                    size: 24,
+                    color: isExtraActive ? AppColors.emerald : AppColors.textMuted,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(height: 7),
                   Text(
-                    _useVirtualTestPad ? 'Disable Virtual Test Pad' : 'Use Virtual Test Pad',
-                    style: const TextStyle(fontSize: 13),
+                    isExtraActive ? client.activeProfile.name : 'More\nControllers',
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
                   ),
+                  const SizedBox(height: 4),
+                  const Icon(Icons.keyboard_arrow_down, size: 16, color: AppColors.textMuted),
                 ],
               ),
-            ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.tune_rounded,
-                  size: 24,
-                  color: isExtraActive ? AppColors.emerald : AppColors.textMuted,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  isExtraActive ? client.activeProfile.name : 'More\nControllers',
-                  textAlign: TextAlign.center,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2),
-                ),
-                const SizedBox(height: 4),
-                const Icon(Icons.keyboard_arrow_down, size: 16, color: AppColors.textMuted),
-              ],
             ),
           ),
         ),
